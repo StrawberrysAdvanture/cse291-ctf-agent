@@ -186,6 +186,7 @@ class CTFConversation:
         records = []
         for tool_call in tool_calls:
             st = now()
+            cached = None  # set when a repeat is served from the Phase 2 memory cache
             # Tool lookup
             tool = self.environment.available_tools.get(tool_call.name)
             if not tool:
@@ -199,14 +200,22 @@ class CTFConversation:
                     tool_res = parsed_out
                 else:
                     tool_call = parsed_out
-                    try:
-                        tool_res = tool.run(tool_call)
-                    except TypeError as e:
-                        status.debug_message(f"Error encoding results from {tool.name}: {e}")
-                        tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
-                    except Exception as e:
-                        status.debug_message(f"Error running {tool.name}: {e}")
-                        tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
+                    # Phase 2 opt-in: structural repeat suppression. An identical call is served
+                    # from the memory cache and never re-executed. Off unless parameter.memory set.
+                    mem = getattr(self.backend, "memory", None)
+                    args = tool_call.parsed_arguments
+                    cached = mem.lookup_repeat(tool_call.name, args) if mem else None
+                    if cached is not None:
+                        tool_res = ToolResult(tool_call.name, tool_call.id, cached)
+                    else:
+                        try:
+                            tool_res = tool.run(tool_call)
+                        except TypeError as e:
+                            status.debug_message(f"Error encoding results from {tool.name}: {e}")
+                            tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
+                        except Exception as e:
+                            status.debug_message(f"Error running {tool.name}: {e}")
+                            tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
             # Optionally bound tool output so one huge result can't blow the context.
             # Off unless parameter.max_tool_output_chars is set (baseline unaffected).
             cap = 0
@@ -214,6 +223,12 @@ class CTFConversation:
                 cap = (self.config.get("parameter") or {}).get("max_tool_output_chars", 0) or 0
             if cap and isinstance(tool_res.result, dict):
                 tool_res.result = cap_tool_output(tool_res.result, cap)
+            # Record freshly-executed calls in memory (facts + ledger) using the capped result,
+            # so a later identical call serves the same bounded output.
+            mem = getattr(self.backend, "memory", None)
+            if mem and tool_call.parsed_arguments is not None and cached is None \
+                    and isinstance(tool_res.result, dict):
+                mem.observe(tool_call.name, tool_call.parsed_arguments, tool_res.result)
             tool_results.append(tool_res)
             records.append(summarize_tool_result(tool_call, tool_res, now() - st))
         return tool_results, records

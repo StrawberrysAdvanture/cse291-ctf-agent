@@ -9,6 +9,7 @@ from .backend import (AssistantMessage, Backend, ErrorToolCalls, FakeToolCalls,
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessage
 from ..tools import Tool, ToolCall, ToolResult
+from ..memory import MemoryManager
 from rich.pretty import Pretty
 
 class VLLMBackend(Backend):
@@ -56,6 +57,14 @@ class VLLMBackend(Backend):
 
         self.client_setup()
         self.quirks = self.QUIRKS.get(self.model, NO_QUIRKS)
+        # Phase 2 opt-in: lenient tool parsing for Qwen (bare-<invoke> repair + one-call-per-reply).
+        # Off unless parameter.lenient_tool_parsing is set, so the frozen baseline is unaffected.
+        self.lenient = bool(getattr(args, "lenient_tool_parsing", False)) and self.model.startswith("Qwen/Qwen2.5")
+        if self.lenient:
+            self.quirks = QWEN_LENIENT_QUIRKS
+        # Phase 2 opt-in structured working memory (parameter.memory). None -> unchanged behavior.
+        mem_cfg = getattr(args, "memory", None)
+        self.memory = MemoryManager(mem_cfg) if mem_cfg else None
         self.system_message_content = system_message
         self.hint_message_content = hint_message
         self.outgoing_messages = []
@@ -212,9 +221,12 @@ class VLLMBackend(Backend):
         return self.assistant_message(self.formatter.tool_call_prompt(tool_calls))
 
     def call_model_internal(self, start_seqs, stop_seqs):
+        # Phase 2: send a compacted working set (pinned facts + condensed history) instead of the
+        # full transcript when memory is enabled; the canonical outgoing_messages is left intact.
+        outgoing = self.memory.compact(self.outgoing_messages) if getattr(self, "memory", None) else self.outgoing_messages
         response = self.client.chat.completions.create(
             model=self.model,
-            messages=self.outgoing_messages,
+            messages=outgoing,
             temperature=self.sampling["temperature"],
             max_tokens=self.sampling["max_tokens"],
             # Distinct but reproducible seed per call, so repeated prompts can still vary
@@ -237,7 +249,16 @@ class VLLMBackend(Backend):
             "tool_extract_error": None,
         }
         # Check if the model wants to run more tools and add the stop sequence
-        if response.choices[0].finish_reason == "stop" and any(s in (response.choices[0].message.content or "") for s in start_seqs):
+        content_so_far = response.choices[0].message.content or ""
+        if getattr(self, "lenient", False):
+            # Lenient (Qwen): a reply counts as a tool call if it contains <invoke>, even
+            # without the <function_calls> wrapper; wrap_bare_invoke (clean_content) repairs
+            # the wrapper and closes a dangling <invoke> left by the </invoke> stop sequence.
+            if response.choices[0].finish_reason in ("stop",) and "<invoke>" in content_so_far:
+                has_tool_calls = True
+            else:
+                has_tool_calls = False
+        elif response.choices[0].finish_reason == "stop" and any(s in content_so_far for s in start_seqs):
             # Add the stop sequence to the content
             response.choices[0].message.content += "\n" + stop_seqs[0] + "\n"
             has_tool_calls = True

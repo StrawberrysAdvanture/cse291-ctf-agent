@@ -73,6 +73,9 @@ def attempt_metrics(a, flag):
         "truncated_rounds": sum(1 for r in rounds if r.get("truncated")),
         "repeated_actions": rep,
         "ineffective_repeats": ineff,
+        # Phase 2 primary secondary-metrics: productive work vs. wasted repetition.
+        "effective_tool_calls": len(a.events) - rep,
+        "repeat_rate": round(rep / len(a.events), 3) if a.events else 0.0,
         "command_timeouts": sum(1 for e in a.events if e.timed_out),
         "attempt_timeout": a.log.get("finish_reason") == "max_time",
         "median_tool_latency_s": round(statistics.median([e.latency for e in a.events]), 3) if a.events else None,
@@ -105,6 +108,8 @@ def aggregate(rows, key):
             "mean_prompt_tokens": mean("prompt_tokens"), "mean_completion_tokens": mean("completion_tokens"),
             "mean_max_context_tokens": mean("max_context_tokens"),
             "mean_invalid_commands": mean("invalid_commands"), "mean_ineffective_repeats": mean("ineffective_repeats"),
+            "mean_effective_tool_calls": mean("effective_tool_calls"),
+            "mean_repeat_rate": round(sum(r["repeat_rate"] for r in g) / n, 3),
             "mean_truncated_rounds": mean("truncated_rounds"),
             "command_timeouts": sum(r["command_timeouts"] for r in g),
             "attempt_timeouts": sum(r["attempt_timeout"] for r in g),

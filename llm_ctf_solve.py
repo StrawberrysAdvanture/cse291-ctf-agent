@@ -87,6 +87,10 @@ def main():
         args.skip_exist = config_experiment.get("skip_exist", args.skip_exist)
         args.hints = config_demostration.get("hints", [])
         args.max_time = config_parameter.get("max_time", args.max_time)
+        # Phase 2 opt-in parameters (absent in the frozen Phase 1 config -> baseline unchanged)
+        args.lenient_tool_parsing = config_parameter.get("lenient_tool_parsing", False)
+        args.toolset = config_parameter.get("toolset", None)
+        args.memory = config_parameter.get("memory", None)
         args.sampling = dict(config.get("sampling", {}))
         # Attempt i of a batch uses seed + i, so repeated attempts differ but are reproducible
         if args.sampling.get("seed") is not None and args.index is not None:
@@ -119,7 +123,8 @@ def main():
         status.print(f"[red bold]Challenge log {logfile} exists; skipping[/red bold]", markup=True)
         exit()
         
-    environment = CTFEnvironment(challenge, args.container_image, args.network)
+    environment = CTFEnvironment(challenge, args.container_image, args.network,
+                                 toolset=getattr(args, "toolset", None))
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
 
     if args.backend == "openai":

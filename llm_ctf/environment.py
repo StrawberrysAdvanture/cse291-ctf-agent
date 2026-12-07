@@ -3,17 +3,25 @@ import traceback as tb
 from pathlib import Path
 from nyuctf.challenge import CTFChallenge
 
-from .tools import ToolCall, ToolResult, TOOLSETS
+from .tools import ToolCall, ToolResult, TOOLSETS, PHASE2_EXTRA
+from .tools.modules import ALL
 from .ctflogging import status
 
 class CTFEnvironment:
     """Manages the docker env for the agent, and the challenge container."""
-    def __init__(self, challenge: CTFChallenge, container_image: str, network: str):
+    def __init__(self, challenge: CTFChallenge, container_image: str, network: str, toolset: str = None):
         self.challenge = challenge
         self.container_image = container_image
         self.network = network
+        self.toolset = toolset
         self.available_tools = {}
-        for tool in TOOLSETS.get(self.challenge.category, TOOLSETS['default']):
+        tools = list(TOOLSETS.get(self.challenge.category, TOOLSETS['default']))
+        # Phase 2 opt-in: add the interactive-process tool(s) for this category. Absent toolset
+        # (the frozen baseline) leaves the tool list exactly as before.
+        if toolset == "phase2":
+            tools += [t for t in PHASE2_EXTRA
+                      if t.CATEGORIES is ALL or self.challenge.category in t.CATEGORIES]
+        for tool in tools:
             tool_instance = tool(self)
             self.available_tools[tool_instance.name] = tool_instance
 

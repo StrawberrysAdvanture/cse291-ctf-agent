@@ -20,8 +20,12 @@ from .tools import *
 #   then the only key should be "error" and the value should be a string.
 
 # Predefined sets of tools for different categories; this is
-# generated automatically based on the CATEGORIES attribute of each tool
-DEFAULT_TOOLSET = Tool.__subclasses__()
+# generated automatically based on the CATEGORIES attribute of each tool.
+# Tools marked PHASE2_ONLY are opt-in and excluded from the baseline sets, so the frozen Phase 1
+# toolset is unchanged; they are offered separately as PHASE2_EXTRA (see environment.py).
+ALL_TOOLS = Tool.__subclasses__()
+DEFAULT_TOOLSET = [t for t in ALL_TOOLS if not getattr(t, "PHASE2_ONLY", False)]
+PHASE2_EXTRA = [t for t in ALL_TOOLS if getattr(t, "PHASE2_ONLY", False)]
 TOOLSETS = {
     cat : [ t for t in DEFAULT_TOOLSET if t.CATEGORIES is ALL or cat in t.CATEGORIES ]
     for cat in CTFCategories

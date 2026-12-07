@@ -48,6 +48,9 @@ def parse_keys(key_path=None):
 def fix_xml_seqs(seqs : List[str]) -> List[str]:
     return list(set(seqs +[fix_xml_tag_names(seq) for seq in seqs]))
 
+# Pure, dependency-free so it can be unit-tested offline; see llm_ctf/toolcall_repair.py.
+from ..toolcall_repair import wrap_bare_invoke
+
 class ModelQuirks(NamedTuple):
     """Model-specific quirks for the VLLM backend."""
     # Whether the model supports system messages
@@ -64,5 +67,15 @@ class ModelQuirks(NamedTuple):
     augment_start_sequences: Optional[Callable[[List[str]], List[str]]] = None
 
 NO_QUIRKS = ModelQuirks(supports_system_messages=True)
+
+# Phase 2, opt-in (parameter.lenient_tool_parsing): tolerate Qwen's bare-<invoke> replies and
+# stop generation at the end of the first tool call so one reply yields exactly one call.
+QWEN_LENIENT_QUIRKS = ModelQuirks(
+    supports_system_messages=True,
+    needs_tool_use_demonstrations=True,
+    clean_content=wrap_bare_invoke,
+    augment_stop_sequences=lambda seqs: list(dict.fromkeys(list(seqs) + ["</invoke>"])),
+)
+
 KEYS = parse_keys()
 MODEL_INFO = parse_models()

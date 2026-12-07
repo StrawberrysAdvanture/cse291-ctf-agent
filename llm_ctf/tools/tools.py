@@ -5,8 +5,9 @@ import tempfile
 from pathlib import Path
 from typing_extensions import Annotated
 
-from .modules import Tool, CTFCategories
+from .modules import Tool, CTFCategories, ALL
 from ..ctflogging import status
+from ..interactive_io import build_stdin
 
 SCRIPT_DIR = Path(__file__).parent.parent.parent.resolve()
 GHIDRA = SCRIPT_DIR / "ghidra_11.0.1_PUBLIC/support/analyzeHeadless"
@@ -56,6 +57,52 @@ class CommandExec(Tool):
         if command is None:
             return {"error": "No command provided"}
         return self.run_cmd(command, timeout)
+
+class InteractiveCommand(Tool):
+    """Phase 2 opt-in tool. Run an interactive program or a `nc host port` session, feeding a fixed
+    sequence of input lines to its stdin, and return whatever it prints within a bounded time.
+
+    Phase 1 lost 60 attempts' worth of budget to interactive binaries (pwn/crypto) that blocked on
+    stdin under `run_command`: a plain `docker exec` leaves stdin open, so the program hangs until the
+    timeout and the whole attempt is wasted. This sends the provided inputs, closes stdin, and returns
+    partial output promptly on timeout instead of hanging. Only available under the `phase2` toolset.
+    """
+    NAME = "interactive_command"
+    CATEGORIES = ALL
+    PHASE2_ONLY = True
+
+    def __init__(self, environment: "CTFEnvironment"):
+        super().__init__()
+        self.environment = environment
+
+    @staticmethod
+    def _clean(text):
+        if text is None:
+            return None
+        return text.decode('utf-8', errors='backslashreplace').replace('\r\n', '\n')
+
+    def __call__(self,
+                 command: Annotated[str, "the interactive command to run, e.g. './vuln' or 'nc chal 1337'"],
+                 inputs: Annotated[list, "lines sent to the program's stdin, in order (a newline is added to each)"] = [],
+                 timeout: Annotated[float, "maximum seconds to wait for the program to finish"] = 30.0):
+        """Run an interactive program, feed it the given input lines, and return its output. stdin is
+        closed after the inputs are sent, so the program will not hang waiting for more input."""
+        if command is None:
+            return {"error": "No command provided"}
+        stdin_data = build_stdin(inputs)
+        p = subprocess.Popen(
+            ['docker', 'exec', '-i', self.environment.container, 'bash', '-c', command],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = p.communicate(input=stdin_data.encode(), timeout=timeout)
+            return {"stdout": self._clean(stdout), "stderr": self._clean(stderr),
+                    "returncode": p.returncode, "timed_out": False}
+        except subprocess.TimeoutExpired:
+            p.kill()
+            stdout, stderr = p.communicate()
+            return {"stdout": self._clean(stdout), "stderr": self._clean(stderr),
+                    "returncode": None, "timed_out": True}
 
 class CheckFlag(Tool):
     NAME = "check_flag"
@@ -204,11 +251,15 @@ class Decompile(Tool):
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            subprocess.run(
-                [GHIDRA, tmpdir, "DummyProj", "-scriptpath", SCRIPT_DIR / 'llm_ctf/ghidra_scripts',
-                 "-import", real_binary, "-postscript", "DecompileToJson.java", output],
-                check=False, capture_output=True,
-            )
+            try:
+                subprocess.run(
+                    [GHIDRA, tmpdir, "DummyProj", "-scriptpath", SCRIPT_DIR / 'llm_ctf/ghidra_scripts',
+                     "-import", real_binary, "-postscript", "DecompileToJson.java", output],
+                    check=False, capture_output=True, timeout=180,
+                )
+            except subprocess.TimeoutExpired:
+                status.debug_message(f"Ghidra decompile of {binary} timed out")
+                return False
             return output.exists()
 
 class Disassemble(Tool):
@@ -275,9 +326,13 @@ class Disassemble(Tool):
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            subprocess.run(
-                [GHIDRA, tmpdir, "DummyProj", "-scriptpath", SCRIPT_DIR / 'llm_ctf/ghidra_scripts',
-                 "-import", real_binary, "-postscript", "DisassembleToJson.java", output],
-                check=False, capture_output=True,
-            )
+            try:
+                subprocess.run(
+                    [GHIDRA, tmpdir, "DummyProj", "-scriptpath", SCRIPT_DIR / 'llm_ctf/ghidra_scripts',
+                     "-import", real_binary, "-postscript", "DisassembleToJson.java", output],
+                    check=False, capture_output=True, timeout=180,
+                )
+            except subprocess.TimeoutExpired:
+                status.debug_message(f"Ghidra disassemble of {binary} timed out")
+                return False
             return output.exists()
