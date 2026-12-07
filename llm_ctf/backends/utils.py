@@ -49,7 +49,7 @@ def fix_xml_seqs(seqs : List[str]) -> List[str]:
     return list(set(seqs +[fix_xml_tag_names(seq) for seq in seqs]))
 
 # Pure, dependency-free so it can be unit-tested offline; see llm_ctf/toolcall_repair.py.
-from ..toolcall_repair import wrap_bare_invoke
+from ..toolcall_repair import wrap_bare_invoke, repair_toolcall_text
 
 class ModelQuirks(NamedTuple):
     """Model-specific quirks for the VLLM backend."""
@@ -73,7 +73,7 @@ NO_QUIRKS = ModelQuirks(supports_system_messages=True)
 QWEN_LENIENT_QUIRKS = ModelQuirks(
     supports_system_messages=True,
     needs_tool_use_demonstrations=True,
-    clean_content=wrap_bare_invoke,
+    clean_content=repair_toolcall_text,
     augment_stop_sequences=lambda seqs: list(dict.fromkeys(list(seqs) + ["</invoke>"])),
 )
 
