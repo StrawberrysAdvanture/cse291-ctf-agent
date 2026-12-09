@@ -11,7 +11,7 @@ exec vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ \
   --served-model-name Qwen/Qwen2.5-7B-Instruct \
   --quantization awq \
   --dtype half \
-  --max-model-len 4096 \
+  --max-model-len 8000 \
   --gpu-memory-utilization 0.80 \
   --host 127.0.0.1 \
   --port 8000
