@@ -217,7 +217,8 @@ def main():
         lessons_text = "\n\n".join(p.read_text(encoding="utf-8").strip() for p in parts if p.is_file())
     # Settings of the native tool-calling backend (llm_ctf/backends/vllm_native_backend.py).
     args.native_options = {k: config_parameter[k] for k in
-                           ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format", "return_reasoning")
+                           ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format", "return_reasoning",
+                            "repetition_penalty")
                            if k in config_parameter}
 
     if logfile.exists() and args.skip_exist:

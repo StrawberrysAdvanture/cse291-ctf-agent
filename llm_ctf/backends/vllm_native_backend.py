@@ -11,6 +11,7 @@ Settings come from the config's `parameter` section:
   top_p             default: not sent
   max_tokens        cap on one reply, reasoning included; default 1024
   enable_thinking   true/false is passed to the chat template; unset sends nothing
+  repetition_penalty  passed to vLLM when set (the `vllm` backend sends 1.0)
   result_format     "json" (default; one JSON object per tool result, as the OpenAI backend
                     sends it) or "text" (see llm_ctf/feedback.py)
   return_reasoning  default true: the model's reasoning is sent back with its earlier replies
@@ -77,6 +78,7 @@ class VLLMNativeBackend(Backend):
         self.top_p = opts.get("top_p")
         self.max_tokens = int(opts.get("max_tokens", 1024))
         self.enable_thinking = opts.get("enable_thinking")
+        self.repetition_penalty = opts.get("repetition_penalty")
         self.result_format = str(opts.get("result_format", "json")).lower()
         self.return_reasoning = bool(opts.get("return_reasoning", True))
         self.recovered_calls = 0      # tool calls taken from reasoning text
@@ -111,6 +113,8 @@ class VLLMNativeBackend(Backend):
         extra_body = {}
         if self.enable_thinking is not None:
             extra_body["chat_template_kwargs"] = {"enable_thinking": bool(self.enable_thinking)}
+        if self.repetition_penalty is not None:
+            extra_body["repetition_penalty"] = float(self.repetition_penalty)
         kwargs = dict(model=self.model, messages=self.outgoing_messages, tools=self.tool_schemas,
                       tool_choice="auto", temperature=self.temperature, max_tokens=self.max_tokens)
         if self.top_p is not None:
@@ -219,6 +223,7 @@ class VLLMNativeBackend(Backend):
             "model_calls": self.model_calls,
             "native": {"temperature": self.temperature, "top_p": self.top_p,
                        "max_tokens": self.max_tokens, "enable_thinking": self.enable_thinking,
+                       "repetition_penalty": self.repetition_penalty,
                        "result_format": self.result_format, "return_reasoning": self.return_reasoning,
                        "recovered_tool_calls": self.recovered_calls},
         }
