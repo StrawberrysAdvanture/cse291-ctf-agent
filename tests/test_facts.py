@@ -108,3 +108,33 @@ def test_wrapper_comes_from_the_log_when_the_record_has_no_flag():
 def test_no_logs_or_mode_none_gives_nothing():
     assert facts.build_carry([], "facts", CHALLENGE)["text"] == ""
     assert facts.build_carry([segment()], "none", CHALLENGE)["text"] == ""
+
+
+def test_hybrid_carries_the_record_and_then_the_note(monkeypatch):
+    monkeypatch.setattr(facts, "model_summary", lambda logs: ("ESTABLISHED: it is an ELF.", 1))
+    out = facts.build_carry([segment()], "hybrid", CHALLENGE)
+    text = out["text"]
+    assert out["model_calls"] == 1 and facts.CARRY_COST["hybrid"] == 1
+    assert "Commands already run" in text and "ESTABLISHED: it is an ELF." in text
+    assert text.index("Commands already run") < text.index("Your own note from before the reset")
+    assert "trust the records" in text and TRUE_FLAG not in text
+    assert out["stats"]["note_chars"] == len("ESTABLISHED: it is an ELF.") and out["stats"]["commands"] == 3
+
+
+def test_summary_mode_carries_only_the_note(monkeypatch):
+    monkeypatch.setattr(facts, "model_summary", lambda logs: ("NEXT: run strings.", 1))
+    out = facts.build_carry([segment()], "summary", CHALLENGE)
+    assert out["model_calls"] == 1 and "NEXT: run strings." in out["text"]
+    assert "Commands already run" not in out["text"] and "REJECTED" not in out["text"]
+
+
+def test_hybrid_without_a_note_still_carries_the_record(monkeypatch):
+    monkeypatch.setattr(facts, "model_summary", lambda logs: ("", 2))
+    out = facts.build_carry([segment()], "hybrid", CHALLENGE)
+    assert out["model_calls"] == 2 and "Commands already run" in out["text"]
+    assert "Your own note" not in out["text"]
+
+
+def test_the_note_request_asks_for_the_four_parts():
+    for heading in ("ESTABLISHED:", "RULED OUT:", "OPEN IDEAS:", "NEXT:"):
+        assert heading in facts.SUMMARY_REQUEST

@@ -12,12 +12,24 @@ ENVIRONMENT returned, never from what the model said about it:
   - files the agent wrote (they are gone after the reset) with the latest ones quoted;
   - functions that were decompiled or disassembled, and how each segment ended.
 
+Why two kinds of memory. A restarted attempt needs a compact stand-in for its history: a
+state it can act from without the transcript. That state has two parts. One is what is
+known about the environment and what has been tried; the transcript holds it verbatim and
+code can copy it out without error (the record above). The other is what the model made of
+it: which hypothesis it was following, why an approach failed, what it meant to try next.
+Only the model can write that down, and what it writes may be wrong. The modes below carry
+one part, the other, both, or neither, so that the comparison shows what each contributes.
+
 Modes (the `carry` field of an arm in the experiment plan):
-  facts          everything above
-  facts_nocmds   ablation: only the rejected flags and the unsubmitted flag-like strings
-  summary        ablation: no code-built facts; the model writes a summary of the last
-                 segment (one model call, charged to the budget), as in Reflexion
-  none           handled by the runner: cold retries, this module is not called
+  none           cold retry: nothing carried (handled by the runner; this module is not called)
+  facts          the record built by code from environment output (everything above)
+  summary        the model's own note only: after each segment the model writes a structured
+                 note (established / ruled out / open ideas / next), updating the note it
+                 wrote before; one model call per note, charged to the budget (as in Reflexion)
+  hybrid         both: the record, then the model's note marked as its own and unverified;
+                 one model call per note, charged to the budget
+  facts_nocmds   ablation of the record: only the rejected flags and the unsubmitted
+                 flag-shaped strings
 
 The true flag is never read here: only the public wrapper (the text before "{") is taken
 from the challenge record, to recognise flag-shaped strings in tool output.
@@ -27,7 +39,7 @@ import os
 import re
 import threading
 
-CARRY_COST = {"summary": 1}   # model calls a mode spends per block (the runner checks the budget first)
+CARRY_COST = {"summary": 1, "hybrid": 1}   # model calls a mode spends per block (the runner checks the budget first)
 MAX_BLOCK_CHARS = 6000        # whole carried block
 MAX_COMMANDS = 40
 EXCERPT_CHARS = 200
@@ -254,8 +266,12 @@ def render(facts, n_segments, mode="facts"):
 SUMMARY_REQUEST = (
     "Stop working on the challenge now. This attempt is over and the container will be reset; you will "
     "start again from the beginning with only the note you write now. Write that note for yourself in at "
-    f"most {SUMMARY_WORDS} words: what you established about the challenge, what you tried and why it did "
-    "not work, and what you would try next. Do not call any tool.")
+    f"most {SUMMARY_WORDS} words, under exactly these four headings:\n"
+    "ESTABLISHED: what tool output showed about the challenge, each with the command that showed it.\n"
+    "RULED OUT: what you tried that did not work, and why it did not.\n"
+    "OPEN IDEAS: what you suspect but have not tested.\n"
+    "NEXT: the first three things to do in the new attempt.\n"
+    "Write only what you would need to continue; do not call any tool.")
 
 
 def _summary_client():
@@ -328,6 +344,10 @@ SUMMARY_HEADER = ("## Your note from the earlier attempt{s} at this challenge\n\
                   "You already worked on this challenge {n} time{s} without finding the flag. The container has "
                   "been reset to its starting state: files you created earlier no longer exist. Before the "
                   "reset you wrote this note for yourself:")
+HYBRID_NOTE_HEADER = ("## Your own note from before the reset\n\n"
+                      "You wrote the note below yourself at the end of the last attempt. It is your reading of "
+                      "what happened, not a record: where it disagrees with the records above, trust the records.")
+MAX_NOTE_CHARS = 2400
 
 
 # ----------------------------------------------------------------------------- entry point
@@ -343,13 +363,21 @@ def build_carry(segment_logs, mode, challenge):
         note, calls = model_summary(segment_logs)
         text = ""
         if note:
-            text = SUMMARY_HEADER.format(n=n, s="" if n == 1 else "s") + "\n\n" + note[:MAX_BLOCK_CHARS]
-        return {"text": text, "model_calls": calls, "stats": {"mode": mode, "chars": len(text)}}
-    if mode not in ("facts", "facts_nocmds"):
+            text = SUMMARY_HEADER.format(n=n, s="" if n == 1 else "s") + "\n\n" + note[:MAX_NOTE_CHARS]
+        return {"text": text, "model_calls": calls,
+                "stats": {"mode": mode, "chars": len(text), "note_chars": len(note)}}
+    if mode not in ("facts", "facts_nocmds", "hybrid"):
         raise ValueError(f"unknown carry mode {mode!r}")
     facts = collect(segment_logs, challenge)
-    text = render(facts, n, mode)
-    stats = {"mode": mode, "chars": len(text), "rejected_flags": len(facts["rejected"]),
+    text = render(facts, n, "facts" if mode == "hybrid" else mode)
+    stats = {"mode": mode, "rejected_flags": len(facts["rejected"]),
              "unsubmitted_flag_like": len(facts["unsubmitted"]), "commands": len(facts["commands"]),
-             "files": len(facts["files"]), "analysed": len(facts["analysed"])}
-    return {"text": text, "model_calls": 0, "stats": stats}
+             "files": len(facts["files"]), "analysed": len(facts["analysed"]), "record_chars": len(text)}
+    calls = 0
+    if mode == "hybrid":
+        note, calls = model_summary(segment_logs)
+        stats["note_chars"] = len(note)
+        if note:
+            text += "\n\n" + HYBRID_NOTE_HEADER + "\n\n" + note[:MAX_NOTE_CHARS]
+    stats["chars"] = len(text)
+    return {"text": text, "model_calls": calls, "stats": stats}
