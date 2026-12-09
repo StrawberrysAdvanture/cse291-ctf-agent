@@ -13,12 +13,20 @@ Settings come from the config's `parameter` section:
   enable_thinking   true/false is passed to the chat template; unset sends nothing
   result_format     "json" (default; one JSON object per tool result, as the OpenAI backend
                     sends it) or "text" (see llm_ctf/feedback.py)
+  return_reasoning  default true: the model's reasoning is sent back with its earlier replies
+                    (field `reasoning`), which is what the Qwen3.5 chat template expects inside
+                    a chain of tool calls. Without it, about half of the replies that follow a
+                    tool result put their tool call inside the unclosed reasoning block, and the
+                    server returns no tool call (measured 5 and 6 of 12 without, 0 of 12 with).
+                    Tool calls that still end up inside the reasoning text are recovered from it.
 
 Every model call is measured: prompt and completion tokens, seconds, finish reason. The
 lists are written to the log under `model_calls`.
 """
 import json
+import re
 import time
+import uuid
 from argparse import Namespace
 from typing import List, Optional, Tuple
 
@@ -29,6 +37,20 @@ from .utils import KEYS
 from ..ctflogging import status
 from ..formatters import Formatter
 from ..tools import Tool, ToolCall, ToolResult
+
+
+TOOL_CALL_RE = re.compile(r"<tool_call>\s*<function=([\w.\-]+)>(.*?)(?:</function>|\Z)", re.DOTALL)
+PARAMETER_RE = re.compile(r"<parameter=([\w.\-]+)>\n?(.*?)\n?</parameter>", re.DOTALL)
+
+
+def recover_tool_calls(text):
+    """Tool calls written in the model's own XML form inside reasoning text.
+
+    Returns (list of (name, arguments dict of strings), text before the first call)."""
+    calls = [(m.group(1), {k: v for k, v in PARAMETER_RE.findall(m.group(2))})
+             for m in TOOL_CALL_RE.finditer(text or "")]
+    head = (text or "").split("<tool_call>", 1)[0].rstrip()
+    return calls, head
 
 
 class VLLMNativeBackend(Backend):
@@ -56,6 +78,8 @@ class VLLMNativeBackend(Backend):
         self.max_tokens = int(opts.get("max_tokens", 1024))
         self.enable_thinking = opts.get("enable_thinking")
         self.result_format = str(opts.get("result_format", "json")).lower()
+        self.return_reasoning = bool(opts.get("return_reasoning", True))
+        self.recovered_calls = 0      # tool calls taken from reasoning text
         if self.result_format not in ("json", "text"):
             raise ValueError(f"parameter.result_format must be json or text, not {self.result_format!r}")
 
@@ -120,18 +144,28 @@ class VLLMNativeBackend(Backend):
         if message:
             self._add({"role": "user", "content": message})
         response, reasoning = self._call_model()
-        tool_calls = [ToolCall.create_unparsed(tc.function.name, tc.id, tc.function.arguments)
-                      for tc in (response.tool_calls or [])]
+        raw_calls = [(tc.id, tc.function.name, tc.function.arguments) for tc in (response.tool_calls or [])]
+        if not raw_calls and not (response.content or "").strip() and "<tool_call>" in reasoning:
+            # The reply never closed its reasoning block, so the server saw no tool call.
+            recovered, reasoning_head = recover_tool_calls(reasoning)
+            if recovered:
+                raw_calls = [("call_" + uuid.uuid4().hex[:24], name, json.dumps(arguments))
+                             for name, arguments in recovered]
+                reasoning = reasoning_head
+                self.recovered_calls += len(raw_calls)
+                self.model_calls[-1]["recovered_tool_calls"] = len(raw_calls)
+        tool_calls = [ToolCall.create_unparsed(name, call_id, arguments) for call_id, name, arguments in raw_calls]
         outgoing = {"role": "assistant", "content": response.content or ""}
-        if response.tool_calls:
+        if raw_calls:
             outgoing["tool_calls"] = [
-                {"id": tc.id, "type": "function",
-                 "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                for tc in response.tool_calls]
-        self.outgoing_messages.append(outgoing)
+                {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+                for call_id, name, arguments in raw_calls]
         logged = dict(outgoing)
         if reasoning:
-            logged["reasoning"] = reasoning   # kept in the log, never sent back to the model
+            logged["reasoning"] = reasoning
+            if self.return_reasoning:
+                outgoing["reasoning"] = reasoning   # vLLM passes it to the chat template
+        self.outgoing_messages.append(outgoing)
         self.messages.append(logged)
         self.last_tool_calls = tool_calls
         return response.content, tool_calls, 0
@@ -185,5 +219,6 @@ class VLLMNativeBackend(Backend):
             "model_calls": self.model_calls,
             "native": {"temperature": self.temperature, "top_p": self.top_p,
                        "max_tokens": self.max_tokens, "enable_thinking": self.enable_thinking,
-                       "result_format": self.result_format},
+                       "result_format": self.result_format, "return_reasoning": self.return_reasoning,
+                       "recovered_tool_calls": self.recovered_calls},
         }

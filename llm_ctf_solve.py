@@ -204,7 +204,7 @@ def main():
         carry_text = Path(args.carry_file).read_text(encoding="utf-8").strip()
     # Settings of the native tool-calling backend (llm_ctf/backends/vllm_native_backend.py).
     args.native_options = {k: config_parameter[k] for k in
-                           ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format")
+                           ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format", "return_reasoning")
                            if k in config_parameter}
 
     if logfile.exists() and args.skip_exist:
