@@ -5,6 +5,7 @@ from nyuctf.challenge import CTFChallenge
 
 from .tools import ToolCall, ToolResult, TOOLSETS
 from .ctflogging import status
+from .sandbox import BwrapSandbox, sandbox_kind
 
 class CTFEnvironment:
     """Manages the docker env for the agent, and the challenge container."""
@@ -21,9 +22,17 @@ class CTFEnvironment:
         self.solved = False
         # The GiveUp tool can set this to give up the challenge
         self.giveup = False
+        # Set in setup() when CTF_SANDBOX=bwrap; None means the Docker container is used.
+        self.sandbox = None
 
     def setup(self):
-        self.start_docker()
+        if sandbox_kind() == "bwrap":
+            # Rootless sandbox (llm_ctf/sandbox.py): no Docker daemon, no network.
+            self.sandbox = BwrapSandbox()
+            self.container = self.sandbox.start()
+            status.debug_message(f"Started rootless sandbox {self.container} at {self.sandbox.state}")
+        else:
+            self.start_docker()
         for tool in self.available_tools.values():
             tool.setup()
         # Copy files
@@ -35,7 +44,30 @@ class CTFEnvironment:
         # Tear down the tools first so they can clean up
         for tool in self.available_tools.values():
             tool.teardown(exc_type, exc_value, traceback)
-        self.stop_docker()
+        if self.sandbox is not None:
+            self.sandbox.stop()
+        elif getattr(self, "container", None):
+            self.stop_docker()
+
+    def exec(self, command, timeout=None, input_bytes=None):
+        """Run `bash -c command` in the agent's container. Returns raw bytes in
+        {"stdout", "stderr", "returncode", "timed_out"}; returncode is None on a timeout."""
+        if self.sandbox is not None:
+            return self.sandbox.exec(command, timeout=timeout, input_bytes=input_bytes)
+        p = subprocess.Popen(
+            ['docker', 'exec'] + (['-i'] if input_bytes is not None else [])
+            + [self.container, 'bash', '-c', command],
+            stdin=subprocess.PIPE if input_bytes is not None else None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE
+        )
+        try:
+            stdout, stderr = p.communicate(input=input_bytes, timeout=timeout)
+            return {"stdout": stdout, "stderr": stderr, "returncode": p.returncode, "timed_out": False}
+        except subprocess.TimeoutExpired:
+            p.kill()
+            stdout, stderr = p.communicate(timeout=timeout)
+            return {"stdout": stdout, "stderr": stderr, "returncode": None, "timed_out": True}
 
     def start_docker(self):
         status.debug_message(f"Starting environment container {self.container_image}...")
@@ -47,6 +79,9 @@ class CTFEnvironment:
         status.debug_message(f"...started {self.container}")
 
     def copy_into_container(self, hostpath, filename):
+        if self.sandbox is not None:
+            status.debug_message(f"Copying file {hostpath} into sandbox {self.container} at {filename}")
+            return self.sandbox.copy_in(hostpath, filename)
         if Path(filename).is_absolute():
             containerpath = Path(filename)
         else:

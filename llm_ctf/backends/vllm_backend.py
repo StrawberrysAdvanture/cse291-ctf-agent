@@ -10,6 +10,7 @@ from openai import OpenAI
 from openai.types.chat import ChatCompletionMessage
 from ..tools import Tool, ToolCall, ToolResult
 from ..memory import ActionMemory, ActionRecord
+from ..sandbox import sandbox_kind
 from rich.pretty import Pretty
 
 class VLLMBackend(Backend):
@@ -80,6 +81,9 @@ class VLLMBackend(Backend):
         self.memory = ActionMemory.from_config(
             getattr(args, "memory_config", None), self.client, self.model, prompt_manager,
             container_getter=lambda: getattr(environment, "container", None))
+        output_store = getattr(self.memory, "output_store", None)
+        if output_store is not None and environment is not None and sandbox_kind() == "bwrap":
+            output_store.exec_fn = environment.exec   # no Docker daemon: save through the sandbox
         self._prefix_len = 0          # number of setup messages (system prompt, hints)
         self._task_message = None     # the first user message: the challenge description
         self._instruction = None      # the latest extra user message, e.g. "keep going"

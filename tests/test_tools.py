@@ -36,7 +36,8 @@ def challenge_with_binary(tmp_path):
     chal_dir = tmp_path / "challenge"
     (chal_dir / "bin").mkdir(parents=True)
     (chal_dir / "bin" / "prog").write_bytes(b"\x7fELF")
-    return NS(challenge_dir=chal_dir, category="rev")
+    (chal_dir / "solution").write_bytes(b"\x7fELF")     # in the directory but not given to the agent
+    return NS(challenge_dir=chal_dir, category="rev", files=["bin/prog"])
 
 
 def test_ghidra_output_is_returned_when_the_script_finishes(tmp_path, monkeypatch):
@@ -77,10 +78,19 @@ def test_missing_binary_is_reported_without_running_ghidra(tmp_path, monkeypatch
     assert not output.exists()
 
 
+def test_file_not_given_to_the_agent_is_refused(tmp_path, monkeypatch):
+    # The challenge directory also holds sources and solutions; only listed files may be analyzed.
+    monkeypatch.setattr(tools, "GHIDRA", fake_ghidra(tmp_path, "touch \"$out\""))
+    output = tmp_path / "out" / "solution.decomp.json"
+    reason = tools.run_ghidra_script(challenge_with_binary(tmp_path), "solution", "DecompileToJson.java", output, timeout=30)
+    assert reason == "binary not found in the challenge files"
+    assert not output.exists()
+
+
 def test_decompile_tool_reports_the_timeout_to_the_model(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "GHIDRA", fake_ghidra(tmp_path, "sleep 300"))
     monkeypatch.setattr(tools, "GHIDRA_TIMEOUT", 1.0)
-    monkeypatch.setattr(tools, "SCRIPT_DIR", tmp_path)        # keep the decomp cache out of the repo
+    monkeypatch.setattr(tools, "DECOMP_DIR", tmp_path / "decomp")   # keep the decomp cache out of the repo
     challenge = challenge_with_binary(tmp_path)
     tool = tools.Decompile(NS(challenge=challenge))
     result = tool(path="~/ctf_files/prog", function="main")

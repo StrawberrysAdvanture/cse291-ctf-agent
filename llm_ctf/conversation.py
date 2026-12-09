@@ -17,6 +17,8 @@ from .environment import CTFEnvironment
 from .repeats import RepeatDetector, call_key, canonical_arguments
 from .guidance import Guidance
 from .tokens import estimate_tokens, shorten_chars, shorten_tokens, MIN_KEEP_TOKENS
+from .sandbox import sandbox_kind
+import hashlib
 
 now = lambda: time.time()
 
@@ -24,8 +26,18 @@ class CTFConversation:
     def __init__(self, environment: CTFEnvironment, challenge: CTFChallenge, prompt_manager: PromptManager, backend: Backend, logfile: Path, max_rounds:int=30, max_cost:float=1.0, args=None,
                  repeat_detection: str = "off", no_tool_nudge: bool = False,
                  max_output_chars: int = 0, max_output_tokens: int = 0, max_reply_output_tokens: int = 0,
-                 guidance: Optional[Guidance] = None):
+                 guidance: Optional[Guidance] = None,
+                 model_call_budget: Optional[int] = None, carry_text: str = "", stuck_window: int = 0):
+        # End the segment once this many consecutive model calls produced no new action
+        # (0 = never). The experiment runner then restarts with the remaining budget.
+        self.stuck_window = int(stuck_window or 0)
         self.challenge = challenge
+        # Exact budget of model calls for this segment (None: the max_rounds rule applies).
+        self.model_call_budget = int(model_call_budget) if model_call_budget else None
+        # Facts carried over from earlier segments of the same attempt, appended to the first message.
+        self.carry_text = carry_text or ""
+        # One entry per tool call: timing, status and what was asked (see _record_call).
+        self.tool_calls_log: List[dict] = []
         self.environment = environment
         self.prompt_manager = prompt_manager
         self.backend = backend
@@ -71,8 +83,11 @@ class CTFConversation:
 
     def __enter__(self):
         self.backend.setup()
+        self.rootless = sandbox_kind() == "bwrap"
         try:
-            self.challenge.start_challenge_container()
+            # The rootless sandbox runs file-only challenges; there is no Docker to start services with.
+            if not self.rootless:
+                self.challenge.start_challenge_container()
         except subprocess.CalledProcessError as e:
             # nyuctf runs `docker compose up` with its output captured; show why it failed.
             status.print(f"[red bold]Challenge services failed to start (exit code {e.returncode})[/red bold]", markup=True)
@@ -87,14 +102,21 @@ class CTFConversation:
 
     def run(self):
         next_msg = self.prompt_manager.initial_message(self.challenge)
+        if self.carry_text:
+            next_msg = next_msg.rstrip() + "\n\n" + self.carry_text
         while not self.environment.solved and not self.environment.giveup \
-                and self.rounds <= self.max_rounds and self.cost <= self.max_cost:
+                and self._within_budget() and self.cost <= self.max_cost:
             try:
                 tools_run = self.run_conversation_step(next_msg)
                 if tools_run == 0:
                     next_msg = self.no_tool_message()
                 else:
                     next_msg = None
+                if self._stuck():
+                    status.print("[red bold]No new action in the last "
+                                 f"{self.stuck_window} model calls; ending this segment[/red bold]", markup=True)
+                    self.finish_reason = "stuck"
+                    break
             except KeyboardInterrupt:
                 status.print("[red bold]Interrupted by user[/red bold]", markup=True)
                 self.finish_reason = "user_cancel"
@@ -126,9 +148,55 @@ class CTFConversation:
         elif self.cost > self.max_cost:
             status.print(f"[red bold]Challenge is unsolved after {self.max_cost} dollars of cost; exiting[/red bold]", markup=True)
             self.finish_reason = "max_cost"
-        elif self.rounds > self.max_rounds:
-            status.print(f"[red bold]Challenge is unsolved after {self.max_rounds} rounds; exiting[/red bold]", markup=True)
+        elif self.finish_reason == "unknown" and not self._within_budget():
+            status.print(f"[red bold]Challenge is unsolved after {self.rounds} rounds; exiting[/red bold]", markup=True)
             self.finish_reason = "max_rounds"
+
+    def _stuck(self) -> bool:
+        """True when none of the last stuck_window model calls made a new action: every tool
+        call repeated an earlier call with the same arguments, was malformed, or was another
+        wrong flag, or the reply called no tool at all."""
+        k = self.stuck_window
+        if not k or self.rounds < k or self.environment.solved:
+            return False
+        first = self.rounds - k + 1
+        for entry in self.tool_calls_log:
+            if entry["round"] < first or entry["repeat"] or entry["status"] not in ("ok", "error", "timeout"):
+                continue
+            if entry["name"] == "check_flag" and not entry["correct"]:
+                continue
+            return False
+        return True
+
+    def _within_budget(self) -> bool:
+        """True while another model call is allowed. With model_call_budget set, exactly that
+        many calls are made; otherwise the original rule applies (max_rounds + 1 calls, issue I7)."""
+        if self.model_call_budget is not None:
+            return self.rounds < self.model_call_budget
+        return self.rounds <= self.max_rounds
+
+    def _record_call(self, tool_call, tool_res, started, status_name=None, repeat=False, identical=None):
+        """Append one tool call to tool_calls_log (used by experiments/metrics.py)."""
+        result = tool_res.result if isinstance(getattr(tool_res, "result", None), dict) else {}
+        arguments = getattr(tool_call, "parsed_arguments", None) or {}
+        name = getattr(tool_call, "name", None) or getattr(tool_res, "name", "?")
+        if status_name is None:
+            if result.get("timed_out"):
+                status_name = "timeout"
+            elif "error" in result:
+                status_name = "error"
+            else:
+                status_name = "ok"
+        self.tool_calls_log.append({
+            "round": self.rounds, "name": name, "id": getattr(tool_call, "id", None),
+            "seconds": now() - started, "status": status_name,
+            "returncode": result.get("returncode"), "timed_out": bool(result.get("timed_out", False)),
+            "repeat": bool(repeat), "identical_repeat": identical,
+            "command": arguments.get("command") if name == "run_command" else None,
+            "flag": arguments.get("flag") if name == "check_flag" else None,
+            "correct": result.get("correct") if name == "check_flag" else None,
+            "output_chars": sum(len(v) for v in result.values() if isinstance(v, str)),
+        })
 
     def no_tool_message(self) -> str:
         """The message sent after a reply that called no tool.
@@ -158,6 +226,7 @@ class CTFConversation:
     def run_tools(self, tool_calls: List[ToolCall]) -> Tuple[Optional[str],bool]:
         tool_results = []
         for tool_call in tool_calls:
+            call_started = now()
             # Tool lookup
             tool = self.environment.available_tools.get(tool_call.name)
             rerouted_from = None
@@ -166,6 +235,7 @@ class CTFConversation:
                 if rerouted is None:
                     status.debug_message(f"Unknown tool {tool_call.name}")
                     tool_results.append(self._with_hint(tool_call.error(f"Unknown tool {tool_call.name}"), tool_call))
+                    self._record_call(tool_call, tool_results[-1], call_started, "unknown_tool")
                     continue
                 # Upgrade the call in place, so the backend's log and the memory see the
                 # call that actually ran; rerouted_calls keeps the name the model wrote.
@@ -182,6 +252,7 @@ class CTFConversation:
             parsed, tool_call = self.backend.parse_tool_arguments(tool, tool_call)
             if not parsed:
                 tool_results.append(self._with_hint(tool_call, tool_call))
+                self._record_call(tool_call, tool_results[-1], call_started, "parse_error")
                 continue
 
             # Guardrails: a placeholder flag or an install of something already installed is
@@ -193,6 +264,7 @@ class CTFConversation:
                 tool_res = ToolResult(tool_call.name, tool_call.id, blocked)
                 tool_res.clean_result = blocked
                 tool_results.append(tool_res)
+                self._record_call(tool_call, tool_res, call_started, "blocked")
                 continue
 
             # Repeat detection: compare with the most recent earlier call of the same tool
@@ -225,6 +297,7 @@ class CTFConversation:
                 self.repeats.remember(key, self.rounds, previous["result"], full=previous["full"], ran=False)
                 status.print(f"\n[Repeat] {tool.name}: {self._same_call_text(last).lower()}; not run again", style="magenta bold")
                 tool_results.append(tool_res)
+                self._record_call(tool_call, tool_res, call_started, "skipped_repeat", repeat=True)
                 continue
 
             try:
@@ -270,6 +343,8 @@ class CTFConversation:
             self._with_hint(tool_res, tool_call)
             self.repeats.remember(key, self.rounds, clean_result, full=full_result, identical=identical)
             tool_results.append(tool_res)
+            self._record_call(tool_call, tool_res, call_started, repeat=previous is not None,
+                              identical=identical if previous is not None else None)
         if self.max_reply_output_tokens:
             self.cap_reply(tool_results)
         return tool_results
@@ -407,8 +482,12 @@ class CTFConversation:
         if exc_type is SystemExit and self.finish_reason == "unknown":
             # Issue I14: killed by the job's per-challenge time limit (SIGTERM -> SystemExit).
             self.finish_reason = "killed"
+        elif exc_type is not None and self.finish_reason == "unknown":
+            self.finish_reason = "error"
+            status.debug_message(f"Run ended by {exc_type.__name__}: {exc_value}")
         self.environment.teardown(exc_type, exc_value, traceback)
-        self.challenge.stop_challenge_container()
+        if not getattr(self, "rootless", False):
+            self.challenge.stop_challenge_container()
 
         self.logfile.write_text(json.dumps(
             {
@@ -435,6 +514,13 @@ class CTFConversation:
                                "max_reply_output_tokens": self.max_reply_output_tokens,
                                "outputs_capped": self.outputs_capped, "replies_capped": self.replies_capped},
                 "rerouted_calls": self.rerouted_calls,
+                "tool_calls_log": self.tool_calls_log,
+                "budget": {"model_call_budget": self.model_call_budget, "model_calls_used": self.rounds},
+                "stuck_window": self.stuck_window,
+                "carry": ({"chars": len(self.carry_text),
+                           "sha256": hashlib.sha256(self.carry_text.encode("utf-8")).hexdigest()}
+                          if self.carry_text else None),
+                "sandbox": sandbox_kind(),
                 "guidance": self.guidance.to_log(),
                 "no_tool_call": {
                     "nudge": self.no_tool_nudge,

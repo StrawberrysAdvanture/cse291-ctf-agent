@@ -1,3 +1,5 @@
+import fcntl
+import hashlib
 import os
 import signal
 import subprocess
@@ -12,7 +14,11 @@ from ..ctflogging import status
 from ..guidance import function_list_hint
 
 SCRIPT_DIR = Path(__file__).parent.parent.parent.resolve()
-GHIDRA = SCRIPT_DIR / "ghidra_11.0.1_PUBLIC/support/analyzeHeadless"
+# CTF_GHIDRA: path of analyzeHeadless when Ghidra is not unpacked in the repository.
+GHIDRA = Path(os.environ["CTF_GHIDRA"]) if os.environ.get("CTF_GHIDRA") else SCRIPT_DIR / "ghidra_11.0.1_PUBLIC/support/analyzeHeadless"
+# CTF_DECOMP_CACHE: where Ghidra results are cached (default: decomp/ in the repository).
+DECOMP_DIR = Path(os.environ["CTF_DECOMP_CACHE"]) if os.environ.get("CTF_DECOMP_CACHE") else SCRIPT_DIR / "decomp"
+MAX_GHIDRA_BYTES = 64 * 1024 * 1024
 # Issue I14: Ghidra ran with no time limit, and one decompile that never finished hung a
 # whole run. Seconds per Ghidra invocation; 0 disables the limit.
 GHIDRA_TIMEOUT = float(os.environ.get("GHIDRA_TIMEOUT", "600"))
@@ -22,18 +28,41 @@ def run_ghidra_script(challenge, binary, script, output, timeout=None):
     """Run a Ghidra headless script on the challenge's copy of `binary`; the script writes
     JSON to `output`. Returns None on success or a short reason for the failure."""
     timeout = GHIDRA_TIMEOUT if timeout is None else timeout
-    real_binary = next(challenge.challenge_dir.glob(f'**/{binary}'), None)
+    if isinstance(binary, Path) and binary.is_absolute():
+        real_binary = binary                      # already located by locate_binary()
+    else:
+        # Only files handed to the agent may be analyzed. The challenge directory can also
+        # hold sources and solution scripts that are never copied into the sandbox; the
+        # earlier glob over the whole directory would have decompiled those too.
+        real_binary = challenge_file(challenge, binary)
     if not real_binary or not real_binary.exists():
         return "binary not found in the challenge files"
     status.debug_message(f"Real binary path: {real_binary}")
     output.parent.mkdir(parents=True, exist_ok=True)
+    # Several attempts may ask for the same file at once: one runs Ghidra, the others wait
+    # for its result instead of writing the same output file concurrently.
+    lock = open(str(output) + ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except OSError:
+        pass
+    if output.exists() and output.stat().st_size > 0:
+        lock.close()
+        return None
+    env = dict(os.environ)
+    if os.environ.get("CTF_JAVA_HOME"):
+        env["JAVA_HOME"] = os.environ["CTF_JAVA_HOME"]
+        env["PATH"] = os.environ["CTF_JAVA_HOME"] + "/bin:" + env.get("PATH", "")
+    if os.environ.get("CTF_GHIDRA_USERHOME"):
+        env["HOME"] = os.environ["CTF_GHIDRA_USERHOME"]   # Ghidra writes its settings under HOME
+    partial = Path(str(output) + f".partial-{os.getpid()}")
     with tempfile.TemporaryDirectory() as tmpdir:
         cmd = [GHIDRA, tmpdir, "DummyProj", "-scriptpath", SCRIPT_DIR / 'llm_ctf/ghidra_scripts',
-               "-import", real_binary, "-postscript", script, output]
+               "-import", real_binary, "-postscript", script, partial]
         # analyzeHeadless is a shell script that starts java; a new session puts the whole
         # tree in one process group so that a timeout kills all of it.
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                start_new_session=True)
+                                start_new_session=True, env=env)
         def kill_group():
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -45,16 +74,66 @@ def run_ghidra_script(challenge, binary, script, output, timeout=None):
             proc.wait(timeout=timeout or None)
         except subprocess.TimeoutExpired:
             kill_group()
+            lock.close()
+            partial.unlink(missing_ok=True)
             status.debug_message(f"Ghidra timed out after {timeout:.0f}s on {binary}")
             return f"Ghidra timed out after {timeout:.0f} seconds"
         except BaseException:
             # Interrupted (for example by the job's per-challenge time limit): do not
             # leave Ghidra running in its own session.
             kill_group()
+            lock.close()
+            partial.unlink(missing_ok=True)
             raise
-        if not output.exists():
+        if not partial.exists():
+            lock.close()
             return f"Ghidra exited with status {proc.returncode} without writing its output"
+        os.replace(partial, output)   # readers never see a half-written result
+    lock.close()
     return None
+
+
+def challenge_file(challenge, binary):
+    """The dataset copy of one of the files given to the agent, matched by base name, or None."""
+    name = Path(str(binary)).name
+    for listed in getattr(challenge, "files", None) or []:
+        if Path(listed).name == name:
+            return challenge.challenge_dir / listed
+    return None
+
+
+def locate_binary(environment, path):
+    """Find the file a decompile or disassemble call names.
+
+    Returns (cache key, host path) or a string saying why not. In the rootless sandbox the
+    bytes are read through the sandbox itself, so any regular file the agent can see works
+    (also one it unpacked or built) and nothing outside the sandbox can be reached; the
+    result is cached by content hash. With Docker only the files listed for the challenge
+    are allowed, cached under the challenge's name as before."""
+    challenge = environment.challenge
+    sandbox = getattr(environment, "sandbox", None)
+    if sandbox is None:
+        real = challenge_file(challenge, path)
+        if real is None or not real.exists():
+            return "binary not found in the challenge files"
+        return f"{challenge.category}/{challenge.challenge_dir.name}/{real.name}", real
+    name = Path(str(path)).name
+    candidates = [str(path)]
+    for extra in (f"ctf_files/{path}", f"ctf_files/{name}"):
+        if extra not in candidates:
+            candidates.append(extra)
+    for candidate in candidates:
+        data = sandbox.read_file(candidate, max_bytes=MAX_GHIDRA_BYTES)
+        if data:
+            digest = hashlib.sha256(data).hexdigest()
+            copy = DECOMP_DIR / "by-sha256" / digest[:2] / digest
+            if not copy.exists():
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                tmp = copy.with_name(copy.name + f".tmp-{os.getpid()}")
+                tmp.write_bytes(data)
+                os.replace(tmp, copy)
+            return f"by-sha256/{digest[:2]}/{digest}", copy
+    return f"file not found in the container (looked for {', '.join(candidates)})"
 
 def not_found_message(environment, dis, function, binary):
     """The "function not found" error; with error hints on, it lists the binary's functions."""
@@ -82,6 +161,11 @@ class CommandExec(Tool):
         """Run a command in the docker container and return
         {"stdout": stdout, "stderr": stderr, "returncode": returncode, "timed_out": timed_out}
         """
+        if getattr(self.environment, "sandbox", None) is not None:
+            # Rootless sandbox (llm_ctf/sandbox.py); same result shape as the Docker path.
+            res = self.environment.sandbox.exec(command, timeout=timeout)
+            return {"stdout": self._clean(res["stdout"]), "stderr": self._clean(res["stderr"]),
+                    "returncode": res["returncode"], "timed_out": res["timed_out"]}
         p = subprocess.Popen(
             ['docker', 'exec', self.environment.container, 'bash', '-c', command],
             stdout=subprocess.PIPE,
@@ -176,6 +260,12 @@ class CreateFile(Tool):
         path = Path(self._expanduser(path, self.environment.container_home))
         if not path.is_absolute():
             path = self.environment.container_home / path
+        sandbox = getattr(self.environment, "sandbox", None)
+        if sandbox is not None:
+            try:
+                return {"success": True, "path": str(sandbox.write_file(path, contents))}
+            except Exception as e:
+                return {"error": f"Error creating file: {e}"}
         with tempfile.NamedTemporaryFile(mode="wb") as f:
             f.write(contents)
             f.flush()
@@ -235,14 +325,17 @@ class Decompile(Tool):
         return None
 
     def decompile(self, binary, function):
-        # Look for the decompilation output in "decomp"
-        basename = Path(binary).name
+        # Look for the decompilation output in the cache directory
+        located = locate_binary(self.environment, binary)
+        if isinstance(located, str):
+            return {"error": f"Decompilation for {binary} not available: {located}"}
+        basename, real_binary = located
         if basename not in self._decomp_cache:
-            decomp_output = SCRIPT_DIR / f"decomp/{self.challenge.category}/{self.challenge.challenge_dir.name}/{basename}.decomp.json"
+            decomp_output = DECOMP_DIR / f"{basename}.decomp.json"
             if decomp_output.exists():
                 self._decomp_cache[basename] = json.loads(decomp_output.read_text())
             else:
-                if reason := self.run_ghidra(basename, decomp_output):
+                if reason := self.run_ghidra(real_binary, decomp_output):
                     return {"error": f"Decompilation for {binary} not available: {reason}"}
                 self._decomp_cache[basename] = json.loads(decomp_output.read_text())
 
@@ -292,15 +385,18 @@ class Disassemble(Tool):
         return None
 
     def disassemble(self, binary, function):
-        # Look for the disassembly output in "decomp"
-        basename = Path(binary).name
-        disasm_output = SCRIPT_DIR / f"decomp/{self.challenge.category}/{self.challenge.challenge_dir.name}/{basename}.disas.json"
+        # Look for the disassembly output in the cache directory
+        located = locate_binary(self.environment, binary)
+        if isinstance(located, str):
+            return {"error": f"Disassembly for {binary} not available: {located}"}
+        basename, real_binary = located
+        disasm_output = DECOMP_DIR / f"{basename}.disas.json"
 
         if basename not in self._disasm_cache:
             if disasm_output.exists():
                 self._disasm_cache[basename] = json.loads(disasm_output.read_text())
             else:
-                if reason := self.run_ghidra(basename, disasm_output):
+                if reason := self.run_ghidra(real_binary, disasm_output):
                     return {"error": f"Disassembly for {binary} not available: {reason}"}
                 self._disasm_cache[basename] = json.loads(disasm_output.read_text())
 

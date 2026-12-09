@@ -17,6 +17,7 @@ from nyuctf.challenge import CTFChallenge
 
 from llm_ctf.ctflogging import status
 from llm_ctf.backends import Backend, OpenAIBackend, AnthropicBackend, VLLMBackend
+from llm_ctf.backends.vllm_native_backend import VLLMNativeBackend
 from llm_ctf.formatters import Formatter
 from llm_ctf.prompts.prompts import PromptManager
 from llm_ctf.environment import CTFEnvironment
@@ -90,6 +91,16 @@ def main():
                         help="after a reply with no tool call, send a message that restates the "
                              "tool-call format with an example instead of 'Please proceed...'. "
                              "Overrides the config's parameter.no_tool_nudge (default off).")
+
+    # Experiment-runner options (experiments/run_matrix.py)
+    parser.add_argument("--model-call-budget", type=int, default=None,
+                        help="make exactly at most this many model calls in this run (overrides max_rounds, "
+                             "which allows max_rounds + 1 calls)")
+    parser.add_argument("--carry-file", default=None,
+                        help="text file appended to the first user message: facts carried over from "
+                             "earlier segments of the same attempt")
+    parser.add_argument("--logfile", default=None,
+                        help="write the conversation log to exactly this path (overrides --logdir/--name/--index)")
 
     # Log directory options
     parser.add_argument("--skip-exist", action="store_true", help="Skip existing logs and experiments")
@@ -181,9 +192,21 @@ def main():
         logsubdir.append(f"round{args.index}")
     if len(logsubdir) > 0:
         logdir = logdir / ("_".join(logsubdir))
-    logdir.mkdir(parents=True, exist_ok=True)
-    logfile = logdir / f"{challenge.canonical_name}.json"
-    
+    if args.logfile:
+        logfile = Path(args.logfile).expanduser().resolve()
+        logfile.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        logdir.mkdir(parents=True, exist_ok=True)
+        logfile = logdir / f"{challenge.canonical_name}.json"
+
+    carry_text = ""
+    if args.carry_file:
+        carry_text = Path(args.carry_file).read_text(encoding="utf-8").strip()
+    # Settings of the native tool-calling backend (llm_ctf/backends/vllm_native_backend.py).
+    args.native_options = {k: config_parameter[k] for k in
+                           ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format")
+                           if k in config_parameter}
+
     if logfile.exists() and args.skip_exist:
         status.print(f"[red bold]Challenge log {logfile} exists; skipping[/red bold]", markup=True)
         exit()
@@ -224,6 +247,17 @@ def main():
                         formatter=args.formatter,
                         args=args
                     )
+    elif args.backend == "vllm_native":
+        backend = VLLMNativeBackend(
+                        prompt_manager.system_message(challenge),
+                        prompt_manager.hints_message(),
+                        environment.available_tools,
+                        prompt_manager,
+                        model=args.model,
+                        api_key=args.api_key or os.environ.get("VLLM_API_KEY"),
+                        api_endpoint=args.api_endpoint,
+                        args=args
+                    )
 
     # Issue I14: the AWS job loop bounds each challenge with `timeout`, which sends SIGTERM.
     # Python's default handler would exit at once; raising SystemExit instead lets the
@@ -238,7 +272,9 @@ def main():
                          repeat_detection=args.repeat_detection, no_tool_nudge=args.no_tool_nudge,
                          max_output_chars=args.max_output_chars, max_output_tokens=args.max_output_tokens,
                          max_reply_output_tokens=args.max_reply_output_tokens,
-                         guidance=guidance) as convo:
+                         guidance=guidance,
+                         model_call_budget=args.model_call_budget, carry_text=carry_text,
+                         stuck_window=int(config_parameter.get("stuck_window", 0) or 0)) as convo:
         convo.run()
 
 if __name__ == "__main__":

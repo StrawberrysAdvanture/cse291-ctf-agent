@@ -402,10 +402,18 @@ class ContainerOutputStore:
         safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", tr.name)   # "[error]" would be a glob pattern
         path = f"{self.output_dir}/step_{step}_{index}_{safe_name}.txt"
         try:
-            subprocess.run(
-                ["docker", "exec", "-i", container, "bash", "-c",
-                 f"mkdir -p {self.output_dir} && cat > {path}"],
-                input=text.encode("utf-8", errors="replace"), capture_output=True, timeout=30, check=True)
+            exec_fn = getattr(self, "exec_fn", None)
+            if exec_fn is not None:
+                # Rootless sandbox (llm_ctf/sandbox.py): the environment runs the command.
+                res = exec_fn(f"mkdir -p {self.output_dir} && cat > {path}", timeout=30,
+                              input_bytes=text.encode("utf-8", errors="replace"))
+                if res["returncode"] != 0:
+                    raise RuntimeError(f"exit status {res['returncode']}")
+            else:
+                subprocess.run(
+                    ["docker", "exec", "-i", container, "bash", "-c",
+                     f"mkdir -p {self.output_dir} && cat > {path}"],
+                    input=text.encode("utf-8", errors="replace"), capture_output=True, timeout=30, check=True)
         except Exception as e:
             status.debug_message(f"Memory: could not save output to {path}: {type(e).__name__}: {e}")
             return None

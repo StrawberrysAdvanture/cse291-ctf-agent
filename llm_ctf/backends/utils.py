@@ -40,7 +40,7 @@ def parse_keys(key_path=None):
                 line = line.split(":", 1)
                 keys[line[0].strip()] = line[1].strip()
         return keys
-    except FileExistsError:
+    except (FileExistsError, FileNotFoundError):
         return None
 
 def fix_xml_seqs(seqs : List[str]) -> List[str]:
