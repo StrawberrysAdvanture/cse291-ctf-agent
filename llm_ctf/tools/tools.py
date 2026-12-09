@@ -14,6 +14,7 @@ from ..ctflogging import status
 from ..guidance import function_list_hint
 
 SCRIPT_DIR = Path(__file__).parent.parent.parent.resolve()
+ANSI_ESCAPE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]')
 # CTF_GHIDRA: path of analyzeHeadless when Ghidra is not unpacked in the repository.
 GHIDRA = Path(os.environ["CTF_GHIDRA"]) if os.environ.get("CTF_GHIDRA") else SCRIPT_DIR / "ghidra_11.0.1_PUBLIC/support/analyzeHeadless"
 # CTF_DECOMP_CACHE: where Ghidra results are cached (default: decomp/ in the repository).
@@ -155,7 +156,10 @@ class CommandExec(Tool):
     def _clean(text):
         if text is None:
             return None
-        return text.decode('utf-8', errors='backslashreplace').replace('\r\n', '\n')
+        text = text.decode('utf-8', errors='backslashreplace').replace('\r\n', '\n')
+        # Terminal control sequences (colours, cursor moves) carry nothing for the model and
+        # cost tokens: radare2 alone wrapped every line of its output in them.
+        return ANSI_ESCAPE.sub('', text)
 
     def run_cmd(self, command, timeout):
         """Run a command in the docker container and return

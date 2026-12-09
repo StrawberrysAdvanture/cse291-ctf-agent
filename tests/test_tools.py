@@ -95,3 +95,9 @@ def test_decompile_tool_reports_the_timeout_to_the_model(tmp_path, monkeypatch):
     tool = tools.Decompile(NS(challenge=challenge))
     result = tool(path="~/ctf_files/prog", function="main")
     assert result == {"error": "Decompilation for ~/ctf_files/prog not available: Ghidra timed out after 1 seconds"}
+
+
+def test_terminal_control_sequences_are_removed_from_command_output():
+    raw = b"\x1b[0m\x1b[2K\r\x1b[33m[0x08048660]> \x1b[0mentry0\r\n\x1b]0;title\x07done\n"
+    assert tools.CommandExec._clean(raw) == "\r[0x08048660]> entry0\ndone\n"
+    assert tools.CommandExec._clean(None) is None

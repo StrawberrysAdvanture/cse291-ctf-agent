@@ -132,6 +132,8 @@ class BwrapSandbox:
             "--setenv", "LANG", "C.UTF-8",
             "--setenv", "DEBIAN_FRONTEND", "noninteractive",
             "--setenv", "PWNLIB_NOTERM", "1",
+            "--setenv", "TERM", "dumb",
+            "--setenv", "NO_COLOR", "1",
             "--chdir", str(CONTAINER_HOME),
             "bash", "-c", LIMITS + command,
         ]
