@@ -1,0 +1,1 @@
+- Use `curl -s -m 5 http://host:port/` with a time limit; check the page source and linked files.

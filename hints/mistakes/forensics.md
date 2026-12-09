@@ -1,0 +1,2 @@
+- Start with `file`, `binwalk`, `exiftool` and `strings` on each file. For zip files: `unzip -l` first, then `7z x` if unzip fails.
+- tshark, tcpdump and ffmpeg are not installed, and installing usually fails here: use `strings`, `binwalk -e` and python3 instead.

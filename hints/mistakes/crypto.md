@@ -1,0 +1,2 @@
+- Read the given files fully with `cat` or `xxd | head`; write the decoding in a short python3 script.
+- For a server, use `nc -w 3 host port` or pwntools with a timeout; a plain `nc` blocks until the time limit.

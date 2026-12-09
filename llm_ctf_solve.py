@@ -20,6 +20,7 @@ from llm_ctf.backends import Backend, OpenAIBackend, AnthropicBackend, VLLMBacke
 from llm_ctf.formatters import Formatter
 from llm_ctf.prompts.prompts import PromptManager
 from llm_ctf.environment import CTFEnvironment
+from llm_ctf.guidance import Guidance
 from llm_ctf.conversation import CTFConversation
 
 from nyuctf.dataset import CTFDataset
@@ -151,6 +152,12 @@ def main():
                 parser.error(f"parameter.{name} must be a whole number, not {config_parameter.get(name)!r}")
         if getattr(args, name) < 0:
             parser.error(f"{name} must be 0 (no cap) or a positive number")
+    # Mistake-reducing guidance (llm_ctf/guidance.py), from the config only.
+    args.error_hints = config_flag("error_hints")
+    args.guardrails = config_flag("guardrails")
+    args.mistake_notes = config_parameter.get("mistake_notes") or None
+    if args.mistake_notes and not Path(args.mistake_notes).expanduser().is_dir():
+        parser.error(f"parameter.mistake_notes must be a directory, not {args.mistake_notes!r}")
     if args.no_tool_nudge is None:
         args.no_tool_nudge = config_flag("no_tool_nudge")
     else:
@@ -183,6 +190,8 @@ def main():
         
     environment = CTFEnvironment(challenge, args.container_image, args.network)
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
+    guidance = Guidance(error_hints=args.error_hints, guardrails=args.guardrails,
+                        mistake_notes=args.mistake_notes)
 
     if args.backend == "openai":
         backend = OpenAIBackend(
@@ -221,10 +230,15 @@ def main():
     # conversation's __exit__ tear the containers down and write the log.
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))
 
+    # Mistake notes go into every prompt just before the next-action instruction (memory mode).
+    backend.mistake_notes = guidance.notes(challenge.category)
+    if backend.mistake_notes and not args.memory_config.get("enabled"):
+        parser.error("parameter.mistake_notes needs memory enabled (the notes are placed in the memory prompt)")
     with CTFConversation(environment, challenge, prompt_manager, backend, logfile, max_rounds=args.max_rounds, max_cost=args.max_cost, args=args,
                          repeat_detection=args.repeat_detection, no_tool_nudge=args.no_tool_nudge,
                          max_output_chars=args.max_output_chars, max_output_tokens=args.max_output_tokens,
-                         max_reply_output_tokens=args.max_reply_output_tokens) as convo:
+                         max_reply_output_tokens=args.max_reply_output_tokens,
+                         guidance=guidance) as convo:
         convo.run()
 
 if __name__ == "__main__":

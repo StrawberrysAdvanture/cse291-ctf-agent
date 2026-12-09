@@ -1,0 +1,2 @@
+- For a pcap, run `strings` on it and read the output first; tshark and tcpdump are not installed, and installing usually fails here.
+- For a server, use `nc -w 3 host port` or pwntools with a timeout.

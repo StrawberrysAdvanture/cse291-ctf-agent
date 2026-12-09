@@ -1,0 +1,2 @@
+- `nc host port` waits forever. Use `echo 'input' | nc -w 3 host port`, or pwntools: `r = remote(host, port); r.recvuntil(b':', timeout=3)`.
+- Look at the binary first (`file`, `checksec`, `strings`, disassemble_function) before talking to the server.

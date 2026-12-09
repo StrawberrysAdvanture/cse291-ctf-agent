@@ -9,6 +9,7 @@ from typing_extensions import Annotated
 
 from .modules import Tool, CTFCategories
 from ..ctflogging import status
+from ..guidance import function_list_hint
 
 SCRIPT_DIR = Path(__file__).parent.parent.parent.resolve()
 GHIDRA = SCRIPT_DIR / "ghidra_11.0.1_PUBLIC/support/analyzeHeadless"
@@ -55,6 +56,16 @@ def run_ghidra_script(challenge, binary, script, output, timeout=None):
             return f"Ghidra exited with status {proc.returncode} without writing its output"
     return None
 
+def not_found_message(environment, dis, function, binary):
+    """The "function not found" error; with error hints on, it lists the binary's functions."""
+    message = f"Function {function} not found in {binary}"
+    guidance = getattr(environment, "guidance", None)
+    if guidance is not None and guidance.error_hints:
+        guidance.hints_given += 1
+        message += ". " + function_list_hint(dis)
+    return message
+
+
 class CommandExec(Tool):
     NAME = "run_command"
     def __init__(self, environment: "CTFEnvironment"):
@@ -99,7 +110,10 @@ class CommandExec(Tool):
         """Execute a command in an Ubuntu container (persistent across calls)"""
         if command is None:
             return {"error": "No command provided"}
-        return self.run_cmd(command, timeout)
+        # Guardrail (llm_ctf/guidance.py): start in ~/ctf_files; the logged command is unchanged.
+        guidance = getattr(self.environment, "guidance", None)
+        prefix = guidance.command_prefix() if guidance is not None else ""
+        return self.run_cmd(prefix + command, timeout)
 
 class CheckFlag(Tool):
     NAME = "check_flag"
@@ -235,7 +249,7 @@ class Decompile(Tool):
         if found := self.find_function(self._decomp_cache[basename], function):
             return {"decompilation": found}
         else:
-            return {"error": f"Function {function} not found in {binary}"}
+            return {"error": not_found_message(self.environment, self._decomp_cache[basename], function, binary)}
 
     def run_ghidra(self, binary, output):
         status.debug_message(f"Running Ghidra to decompile {binary}...")
@@ -293,7 +307,7 @@ class Disassemble(Tool):
         if found := self.find_function(self._disasm_cache[basename], function):
             return {"disassembly": found}
         else:
-            return {"error": f"Function {function} not found in {binary}"}
+            return {"error": not_found_message(self.environment, self._disasm_cache[basename], function, binary)}
 
     def run_ghidra(self, binary, output):
         status.debug_message(f"Running Ghidra to disassemble {binary}...")

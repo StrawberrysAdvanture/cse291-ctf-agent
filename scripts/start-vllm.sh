@@ -14,4 +14,4 @@ exec vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ \
   --max-model-len 8000 \
   --gpu-memory-utilization 0.80 \
   --host 127.0.0.1 \
-  --port 8000
+  --port 18000

@@ -15,6 +15,7 @@ from .prompts.prompts import PromptManager
 from .tools import ToolCall, ToolResult, Tool, TOOLSETS
 from .environment import CTFEnvironment
 from .repeats import RepeatDetector, call_key, canonical_arguments
+from .guidance import Guidance
 from .tokens import estimate_tokens, shorten_chars, shorten_tokens, MIN_KEEP_TOKENS
 
 now = lambda: time.time()
@@ -22,7 +23,8 @@ now = lambda: time.time()
 class CTFConversation:
     def __init__(self, environment: CTFEnvironment, challenge: CTFChallenge, prompt_manager: PromptManager, backend: Backend, logfile: Path, max_rounds:int=30, max_cost:float=1.0, args=None,
                  repeat_detection: str = "off", no_tool_nudge: bool = False,
-                 max_output_chars: int = 0, max_output_tokens: int = 0, max_reply_output_tokens: int = 0):
+                 max_output_chars: int = 0, max_output_tokens: int = 0, max_reply_output_tokens: int = 0,
+                 guidance: Optional[Guidance] = None):
         self.challenge = challenge
         self.environment = environment
         self.prompt_manager = prompt_manager
@@ -38,6 +40,9 @@ class CTFConversation:
 
         # Repeated tool calls (llm_ctf/repeats.py): always counted, acted on when the mode is not "off".
         self.repeats = RepeatDetector(repeat_detection)
+        # Mistake-reducing guidance (llm_ctf/guidance.py): hints in results, guardrails, notes.
+        self.guidance = guidance or Guidance()
+        environment.guidance = self.guidance
         # Issue I12: cap every string field of a tool result at this many characters
         # (0 = no cap, the baseline). The full result is kept on the ToolResult for
         # memory's save_outputs but is not sent to the model or written to the log.
@@ -160,7 +165,7 @@ class CTFConversation:
                 rerouted = self.backend.reroute_unknown_call(tool_call, self.environment.available_tools)
                 if rerouted is None:
                     status.debug_message(f"Unknown tool {tool_call.name}")
-                    tool_results.append(tool_call.error(f"Unknown tool {tool_call.name}"))
+                    tool_results.append(self._with_hint(tool_call.error(f"Unknown tool {tool_call.name}"), tool_call))
                     continue
                 # Upgrade the call in place, so the backend's log and the memory see the
                 # call that actually ran; rerouted_calls keeps the name the model wrote.
@@ -176,7 +181,18 @@ class CTFConversation:
             # Parse arguments
             parsed, tool_call = self.backend.parse_tool_arguments(tool, tool_call)
             if not parsed:
-                tool_results.append(tool_call)
+                tool_results.append(self._with_hint(tool_call, tool_call))
+                continue
+
+            # Guardrails: a placeholder flag or an install of something already installed is
+            # answered without running the call (and without counting it as a repeat).
+            blocked = self.guidance.before_call(tool.name, tool_call.parsed_arguments or {},
+                                                self.environment, self.rounds)
+            if blocked is not None:
+                status.print(f"\n[Guardrail] {tool.name}: {blocked.get('hint')}", style="magenta bold")
+                tool_res = ToolResult(tool_call.name, tool_call.id, blocked)
+                tool_res.clean_result = blocked
+                tool_results.append(tool_res)
                 continue
 
             # Repeat detection: compare with the most recent earlier call of the same tool
@@ -250,11 +266,29 @@ class CTFConversation:
             if notes:
                 tool_res.result = dict(clean_result)
                 tool_res.result["note"] = " ".join(notes)
+            self.guidance.after_call(tool.name, tool_call.parsed_arguments or {}, clean_result)
+            self._with_hint(tool_res, tool_call)
             self.repeats.remember(key, self.rounds, clean_result, full=full_result, identical=identical)
             tool_results.append(tool_res)
         if self.max_reply_output_tokens:
             self.cap_reply(tool_results)
         return tool_results
+
+    def _with_hint(self, tool_res: ToolResult, tool_call: ToolCall) -> ToolResult:
+        """Add the guidance hint for a call that went wrong (a copy of the result, so the
+        stored result used for repeat detection stays unchanged)."""
+        result = tool_res.result if isinstance(tool_res.result, dict) else None
+        if result is None:
+            return tool_res
+        # After a parse failure tool_call is the error ToolResult itself, with no arguments.
+        arguments = getattr(tool_call, "parsed_arguments", None) or {}
+        hint = self.guidance.hint_for(tool_call.name, arguments, result,
+                                      self.challenge, list(self.environment.available_tools))
+        if hint:
+            tool_res.result = dict(result)
+            tool_res.result["hint"] = hint
+            status.print(f"\n[Hint] {hint}", style="magenta bold")
+        return tool_res
 
     @staticmethod
     def _original(tool_res: ToolResult) -> dict:
@@ -401,6 +435,7 @@ class CTFConversation:
                                "max_reply_output_tokens": self.max_reply_output_tokens,
                                "outputs_capped": self.outputs_capped, "replies_capped": self.replies_capped},
                 "rerouted_calls": self.rerouted_calls,
+                "guidance": self.guidance.to_log(),
                 "no_tool_call": {
                     "nudge": self.no_tool_nudge,
                     "count": len(self.no_tool_rounds),

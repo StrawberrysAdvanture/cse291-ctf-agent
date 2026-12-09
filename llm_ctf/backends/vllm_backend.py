@@ -372,6 +372,9 @@ class VLLMBackend(Backend):
         memory_block = self.memory.render()
         if memory_block:
             parts.append(memory_block)
+        notes = getattr(self, "mistake_notes", "")
+        if notes:
+            parts.append(self.prompt_manager.render("mistake_notes", notes=notes))
         if self._instruction:
             parts.append(self._instruction)
         elif self.memory.records:
