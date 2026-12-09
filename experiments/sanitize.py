@@ -9,9 +9,11 @@ directories are skipped), plus plan.yaml, challenges.txt and manifest.jsonl, wit
     messages are kept: they are the evidence of a solve);
   - "args" reduced to settings that are not paths, files, keys or URLs;
   - "debug_log", "api_key" and "VLLM_API_KEY" entries dropped wherever they occur;
-  - the API key, the user name, absolute host paths (/local1/<x>, /data2/<x>,
-    /home/<user>) and host names (*.cs.ucla.edu, *.ucsd.edu, pluslab*) replaced
-    by placeholders in every string, message contents included.
+  - the API key, the user name, absolute host paths (under the mount points of
+    the project directory, and /home/<user>; paths of the sandbox user ctfplayer
+    are kept) and host names replaced by placeholders in every string, message
+    contents included. These are taken from the machine the script runs on; see
+    _host_facts for the environment variables that add more.
 It then searches its own output for those patterns and exits 1, naming each file
 and pattern, if any survives. The API key is read from the plan's key_file
 (or --key-file, or the VLLM_API_KEY environment variable); without one it stops.
@@ -29,28 +31,48 @@ import yaml
 
 from experiments.score import iter_unit_dirs
 
-USER = "yubenjamin2022"
 DROP_KEYS = {"debug_log", "api_key", "VLLM_API_KEY"}
 PATH_WORDS = ("path", "file", "dir", "key", "endpoint", "url", "dataset", "config", "root", "home")
-SUBS = [
-    (re.compile(r"/local1(?:/[^/\s\"'`<>|;:,()\[\]{}]+)?"), "<LOCAL1>"),
-    (re.compile(r"/data2(?:/[^/\s\"'`<>|;:,()\[\]{}]+)?"), "<DATA2>"),
-    (re.compile(r"/(?:home|Users)/[^/\s\"'`<>|;:,()\[\]{}]+"), "<HOME>"),
-    (re.compile(re.escape(USER)), "<USER>"),
-    (re.compile(r"[A-Za-z0-9_.-]*\.cs\.ucla\.edu"), "<HOST>"),
-    (re.compile(r"[A-Za-z0-9_.-]*\.ucsd\.edu"), "<HOST>"),
-    (re.compile(r"pluslab[A-Za-z0-9_.-]*", re.I), "<HOST>"),
-    (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1<API_KEY>"),
+SEG = r"[^/\s\"'`<>|;:,()\[\]{}]+"          # one path component
+SANDBOX_USER = "ctfplayer"                    # the user inside the container; its paths are kept
+
+
+def _host_facts():
+    """What identifies the machine the experiments ran on, taken from that machine:
+    the user name, the mount points of the project and temp directories, and host names.
+    More can be named in CTF_SANITIZE_USER, CTF_SANITIZE_ROOTS and CTF_SANITIZE_HOSTS
+    (comma-separated; hosts are matched as substrings of a host name)."""
+    import getpass
+    import socket
+    users = {getpass.getuser()} | {u.strip() for u in os.environ.get("CTF_SANITIZE_USER", "").split(",") if u.strip()}
+    roots = set()
+    for var in ("CTF_PROJECT_DIR", "TMPDIR", "HF_HOME"):
+        parts = Path(os.environ.get(var, "")).parts
+        if len(parts) > 1 and parts[1] not in ("home", "Users", "tmp", "usr", "var", "opt", "etc"):
+            roots.add("/" + parts[1])
+    roots.update(r.strip() for r in os.environ.get("CTF_SANITIZE_ROOTS", "").split(",") if r.strip())
+    hosts = set()
+    for name in (socket.gethostname(), socket.getfqdn()):
+        if name and name != "localhost":
+            hosts.add(name.split(".")[0])
+            if name.count(".") >= 2:
+                hosts.add(name.split(".", 1)[1])          # the domain
+    hosts.update(h.strip() for h in os.environ.get("CTF_SANITIZE_HOSTS", "").split(",") if h.strip())
+    return sorted(users), sorted(roots), sorted(hosts)
+
+
+USERS, ROOTS, HOSTS = _host_facts()
+SUBS = [(re.compile(re.escape(root) + r"(?:/" + SEG + r")?"), "<HOST_PATH>") for root in ROOTS]
+SUBS += [
+    (re.compile(r"/(?:home|Users)/(?!" + SANDBOX_USER + r"\b)" + SEG), "<HOME>"),
 ]
-CHECKS = [
-    ("user name", re.compile(re.escape(USER))),
-    ("/local1 path", re.compile(r"/local1\b")),
-    ("/data2 path", re.compile(r"/data2\b")),
-    ("/home path", re.compile(r"/(?:home|Users)/[^/\s\"'`<>]")),
-    ("cs.ucla.edu host", re.compile(r"\.cs\.ucla\.edu")),
-    ("ucsd.edu host", re.compile(r"\.ucsd\.edu")),
-    ("pluslab host", re.compile(r"pluslab", re.I)),
-]
+SUBS += [(re.compile(re.escape(user)), "<USER>") for user in USERS]
+SUBS += [(re.compile(r"[A-Za-z0-9_.-]*" + re.escape(host) + r"[A-Za-z0-9_.-]*", re.I), "<HOST>") for host in HOSTS]
+SUBS += [(re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1<API_KEY>")]
+CHECKS = [("user name", re.compile(re.escape(user))) for user in USERS]
+CHECKS += [(f"{root} path", re.compile(re.escape(root) + r"\b")) for root in ROOTS]
+CHECKS += [("/home path", re.compile(r"/(?:home|Users)/(?!" + SANDBOX_USER + r"\b)[^/\s\"'`<>]"))]
+CHECKS += [(f"host {host}", re.compile(re.escape(host), re.I)) for host in HOSTS]
 
 
 def clean_str(s: str, key: str | None) -> str:

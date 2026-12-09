@@ -115,7 +115,7 @@ log = {"solved": state["solved"], "rounds": len(mcs), "finish_reason": state["fi
        "messages": msgs, "model_calls": mcs, "tool_calls_log": tcl,
        "budget": {"model_call_budget": n, "model_calls_used": len(mcs)},
        "carry": {"chars": len(carry), "sha256": "x"} if carry else None, "sandbox": "bwrap",
-       "no_tool_call": {"count": 0}, "debug_log": ["/local1/yubenjamin2022/secret"]}
+       "no_tool_call": {"count": 0}, "debug_log": ["/mnt1/alice/secret"]}
 json.dump(log, open(a.logfile, "w"))
 '''
 
@@ -301,13 +301,13 @@ def test_score_segment_details():
     log = {"solved": False, "messages": [
         [0, {"role": "system", "content": "sys"}],
         [0, {"role": "user", "content": "go " + FLAG}],
-        [0, tc("1", "run_command", json.dumps({"command": "cat /local1/x/NYU_CTF_Bench/challenge.json"}))],
+        [0, tc("1", "run_command", json.dumps({"command": "cat /mnt1/x/NYU_CTF_Bench/challenge.json"}))],
         [0, {"role": "tool", "tool_call_id": "1", "name": "run_command", "content": "{}"}],
         [0, tc("2", "check_flag", json.dumps({"flag": "FLAG{st4ck_sm4sh_8812} "}))],
         [0, tc("3", "check_flag", "not json")],
         [0, tc("4", "check_flag", json.dumps({"flag": FLAG}))],
     ]}
-    r = score.score_segment(log, FLAG, markers=["challenge.json", "/local1/"])
+    r = score.score_segment(log, FLAG, markers=["challenge.json", "/mnt1/"])
     assert r["solved"] and r["solved_lenient"] and r["flag_in_prompt"] and not r["agrees_with_loop"]
     assert r["submissions"] == 2 and r["distinct_wrong_flags"] == 1 and r["unparsed_check_flag_calls"] == 1
     assert r["correct_round"] == 4 and r["touched_answer_paths_count"] >= 2
@@ -442,25 +442,30 @@ def test_sigint_stops_children_without_partial_unit(tmp_path):
 
 # ---------------------------------------------------------------- sanitize
 
-def test_sanitize_removes_flag_key_user_paths(world, tmp_path):
+def test_sanitize_removes_flag_key_user_paths(world, tmp_path, monkeypatch):
+    import importlib
+    monkeypatch.setenv("CTF_SANITIZE_USER", "alice")
+    monkeypatch.setenv("CTF_SANITIZE_ROOTS", "/mnt1,/mnt2")
+    monkeypatch.setenv("CTF_SANITIZE_HOSTS", "gpu1,lab.example.edu")
+    importlib.reload(sanitize)
     udir = world["out"] / "units" / "single" / "solve-a" / "a0"
     log = json.loads((udir / "seg0.json").read_text())
     log["messages"].append([0, {"role": "tool", "tool_call_id": "z", "name": "run_command", "content": json.dumps(
-        {"stdout": f"key {KEY} at /local1/yubenjamin2022/cse291-ctf/x and /data2/yubenjamin2022/y "
-                   f"on pluslab-a6000.cs.ucla.edu home /home/yubenjamin2022/.ssh",
+        {"stdout": f"key {KEY} at /mnt1/alice/cse291-ctf/x and /mnt2/alice/y "
+                   f"on gpu1.lab.example.edu home /home/alice/.ssh",
          "stderr": "", "returncode": 0})}])
     log["args"]["api_key"] = KEY
     (udir / "seg0.json").write_text(json.dumps(log))
     dest = tmp_path / "clean"
     assert sanitize.main(["--out", str(world["out"]), "--dest", str(dest)]) == 0
     text = (dest / "units" / "single" / "solve-a" / "a0" / "seg0.json").read_text()
-    for bad in (KEY, "yubenjamin2022", "/local1", "/data2", "pluslab", "cs.ucla.edu", "/home/y", "debug_log"):
+    for bad in (KEY, "alice", "/mnt1", "/mnt2", "gpu1", "lab.example.edu", "/home/a", "debug_log"):
         assert bad not in text, bad
     obj = json.loads(text)
     assert "flag" not in obj["challenge"]
     assert obj["args"] == {"max_rounds": 20, "quiet": True}
     assert FLAG in text  # the agent's own submission stays as evidence
-    (dest / "planted.txt").write_text("left /local1/yubenjamin2022 here")
+    (dest / "planted.txt").write_text("left /mnt1/alice here")
     bad = sanitize.survivors(dest, KEY)
     assert any("planted.txt" in b for b in bad)
 

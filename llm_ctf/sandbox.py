@@ -78,6 +78,9 @@ class BwrapSandbox:
         self.home.mkdir(parents=True, exist_ok=False)
         self.tmp.mkdir(parents=True, exist_ok=False)
         (self.home / "ctf_files").mkdir()
+        # The image's /etc/hosts is empty, so "localhost" would not resolve inside the sandbox.
+        self.hosts = self.state / "hosts"
+        self.hosts.write_text("127.0.0.1 localhost ctfenv\n::1 localhost\n")
         # The image's own home holds the Python environment (pwntools, angr, ...) and the
         # tools installed there. They are mounted read-only into the fresh home; small
         # dot-files are copied so that the shell can still rewrite them.
@@ -114,6 +117,7 @@ class BwrapSandbox:
             "--tmpfs", "/var/tmp",
             "--bind", str(self.tmp), "/tmp",
             "--bind", str(self.home), str(CONTAINER_HOME),
+            "--ro-bind", str(self.hosts), "/etc/hosts",
         ]
         for host_path, name in self._skeleton:
             # The mount point must exist in the fresh home for a file or directory bind.
