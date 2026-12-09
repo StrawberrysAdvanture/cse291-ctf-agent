@@ -17,6 +17,10 @@ export TMPDIR=$P/cache/tmp PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 export CTF_KEY_FILE=$P/.vllm_key
 PLAN=$RUN/plan.yaml
 "$PY" -c "import os,sys; sys.stdout.write(os.path.expandvars(open(sys.argv[1]).read()))" "$PLAN_SRC" > "$PLAN" || exit 2
+# A variable the plan names and the launch did not set stays as ${NAME}: stop and say which.
+if grep -v '^ *#' "$PLAN" | grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' | sort -u | grep . ; then
+  echo "PLAN_ERROR: the variables above are not set; nothing was run" | tee "$RUN/run.log"; exit 2
+fi
 DATASET=$(awk '$1=="dataset:"{print $2}' "$PLAN")
 ENDPOINT=$(awk '$1=="endpoint:"{print $2}' "$PLAN")
 # The model-written summary arm (experiments/facts.py) calls the server itself.
