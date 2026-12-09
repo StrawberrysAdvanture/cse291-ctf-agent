@@ -126,6 +126,8 @@ def main():
         args.max_rounds = config_parameter.get("max_rounds", args.max_rounds)
         args.backend = config_parameter.get("backend", args.backend)
         args.model = config_parameter.get("model", args.model)
+        # CTF_MODEL names the served model for a whole experiment plan without a config per model.
+        args.model = os.environ.get("CTF_MODEL") or args.model
         args.max_cost = config_parameter.get("max_cost", args.max_cost)
         args.name = config_experiment.get("name", args.name)
         args.debug = config_experiment.get("debug", args.debug)

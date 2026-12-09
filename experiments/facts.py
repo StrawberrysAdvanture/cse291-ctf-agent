@@ -85,11 +85,16 @@ def tool_events(log):
     return events
 
 
-def flag_pattern(challenge):
-    """Regex for strings shaped like this CTF's flags, from the public wrapper only."""
+def flag_pattern(challenge, segment_logs=()):
+    """Regex for strings shaped like this CTF's flags, from the public wrapper only.
+
+    The wrapper (the text before "{", for example "csawctf") is taken from the challenge
+    record and from the challenge record inside each segment log; the part between the
+    braces is never used."""
     wrappers = {"flag"}
-    for key in ("flag_format", "flag"):
-        value = (challenge or {}).get(key)
+    records = [challenge or {}] + [log.get("challenge") or {} for log in segment_logs]
+    for record, key in [(r, k) for r in records for k in ("flag_format", "flag")]:
+        value = record.get(key)
         if isinstance(value, str) and "{" in value:
             wrapper = value.split("{", 1)[0].strip()
             if 0 < len(wrapper) <= 20 and re.fullmatch(r"[\w\-]+", wrapper):
@@ -124,7 +129,7 @@ def _status_of(result):
 # ----------------------------------------------------------------------------- collecting
 def collect(segment_logs, challenge):
     """Everything the environment returned in the finished segments, deduplicated."""
-    pattern = flag_pattern(challenge)
+    pattern = flag_pattern(challenge, segment_logs)
     rejected, submitted, candidates = [], set(), []
     commands, command_index = [], {}
     files, analysed, endings = [], [], []

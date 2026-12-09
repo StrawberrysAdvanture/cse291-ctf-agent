@@ -95,6 +95,16 @@ def test_plain_text_results_are_read_too():
     assert "flag{text_mode}" in facts.build_carry([log], "facts", CHALLENGE)["text"]
 
 
+def test_wrapper_comes_from_the_log_when_the_record_has_no_flag():
+    # The runner passes the dataset entry without the flag; the wrapper is then read from the log.
+    log = segment()
+    log["challenge"] = {"name": "demo", "flag": "csawctf{the_real_one}"}
+    log["messages"][5][1]["content"] = json.dumps({"stdout": "csawctf{seen_in_output}\n", "stderr": "",
+                                                   "returncode": 0, "timed_out": False})
+    text = facts.build_carry([log], "facts", {"name": "demo", "category": "rev"})["text"]
+    assert "csawctf{seen_in_output}" in text and "csawctf{the_real_one}" not in text
+
+
 def test_no_logs_or_mode_none_gives_nothing():
     assert facts.build_carry([], "facts", CHALLENGE)["text"] == ""
     assert facts.build_carry([segment()], "none", CHALLENGE)["text"] == ""

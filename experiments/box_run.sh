@@ -21,7 +21,7 @@ DATASET=$(awk '$1=="dataset:"{print $2}' "$PLAN")
 ENDPOINT=$(awk '$1=="endpoint:"{print $2}' "$PLAN")
 # The model-written summary arm (experiments/facts.py) calls the server itself.
 export CTF_CARRY_ENDPOINT=$ENDPOINT
-export CTF_CARRY_MODEL=${CTF_CARRY_MODEL:-$("$PY" -c "import yaml,sys; p=yaml.safe_load(open(sys.argv[1])); print(yaml.safe_load(open(p['arms'][0]['config']))['parameter']['model'])" "$PLAN")}
+export CTF_CARRY_MODEL=${CTF_CARRY_MODEL:-$("$PY" -c "import yaml,sys; p=yaml.safe_load(open(sys.argv[1])); print((p.get('env') or {}).get('CTF_MODEL') or yaml.safe_load(open(p['arms'][0]['config']))['parameter']['model'])" "$PLAN")}
 {
   echo "RUNTIME_HPARAMS_BEGIN"
   echo "job=$JOB started=$(date -u +%FT%TZ) concurrency=$CONC extra=$*"
