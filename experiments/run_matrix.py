@@ -39,6 +39,7 @@ from experiments.score import load_dataset, load_json, score_segment, true_flag
 KILL_GRACE_S = 60          # SIGTERM to SIGKILL
 MAX_CRASHES = 3            # crashed segments (no usable log) before the unit is an error
 MAX_ZERO_CALL_SEGMENTS = 3  # segments that made no model call; without this cap the loop never ends
+INVALID_FINISH = ("error", "unknown", None)   # the solver did not end by a rule of the agent loop
 LOCKED_KEYS = ("dataset", "budget_calls", "attempts", "min_segment_calls", "segment_wall_s")
 ARM_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -159,6 +160,19 @@ def check_endpoint(endpoint: str, key: str):
         raise PlanError(f"endpoint check failed: GET {url}: {type(e).__name__}: {e}") from None
     ids = [m.get("id") for m in (body.get("data") or []) if isinstance(m, dict)] if isinstance(body, dict) else []
     print(f"endpoint ok: {url} serves {ids}", flush=True)
+
+
+def endpoint_alive(endpoint: str, key: str) -> bool:
+    """True if GET <endpoint>/models answers 200 (quiet version of check_endpoint)."""
+    url = endpoint.rstrip("/") + "/models"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}"})
+    host = urllib.parse.urlparse(url).hostname or ""
+    handlers = [urllib.request.ProxyHandler({})] if host in ("127.0.0.1", "localhost", "::1") else []
+    try:
+        with urllib.request.build_opener(*handlers).open(req, timeout=10) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 def _killpg(p, sig):
@@ -362,7 +376,28 @@ class Runner:
             print(f"WARNING scorer failed on {udir}/{logf.name}: {rec['scorer_error']}", flush=True)
         if used > n:
             print(f"WARNING {udir}/{logf.name}: solver used {used} calls with a budget of {n}", flush=True)
+        # A solver that ended by an exception (finish_reason "error": the model server refused or
+        # dropped a request, or the harness raised) did not measure the agent. The segment is
+        # treated as crashed: nothing is charged and it is run again, so a server outage is
+        # never recorded as an unsolved attempt.
+        if rec["finish_reason"] in INVALID_FINISH and not rec["solved"]:
+            rec["crashed"] = True
+            rec["crash_reason"] = f"solver ended with finish_reason {rec['finish_reason']!r} after {used} calls"
+            return rec, None
         return rec, log
+
+    def wait_for_endpoint(self, max_wait=900, step=20):
+        """After a crashed segment: hold this unit until the model server answers again."""
+        if not self.do_endpoint_check:
+            return
+        waited = 0
+        while waited < max_wait and not self.stop.is_set():
+            if endpoint_alive(self.plan["endpoint"], self.key):
+                return
+            if waited == 0:
+                print("endpoint not answering; waiting for it before the next segment", flush=True)
+            time.sleep(step)
+            waited += step
 
     # ------------------------------------------------------------ one unit
     def run_unit(self, arm_name, chal, attempt):
@@ -447,6 +482,7 @@ class Runner:
                 if crashes >= MAX_CRASHES:
                     status, stop_reason = "error", "crashes"
                     break
+                self.wait_for_endpoint()
                 continue
             remaining -= rec["calls_used"]
             logs.append(log)

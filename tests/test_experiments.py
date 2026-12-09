@@ -500,3 +500,12 @@ def test_statistics():
     assert lo == pytest.approx(0.0, abs=1e-9) and hi == pytest.approx(0.2775, abs=1e-3)
     lo, hi = metrics.bootstrap_ci([1.0] * 5)
     assert lo == hi == 1.0
+
+
+def test_segment_ended_by_an_exception_is_a_crash_not_an_unsolved_attempt(tmp_path):
+    # A log with finish_reason "error" (for example: connection refused) must not be charged
+    # or counted as an attempt; three of them make the unit an error, never "done, unsolved".
+    from experiments import run_matrix
+    assert "error" in run_matrix.INVALID_FINISH and "unknown" in run_matrix.INVALID_FINISH
+    assert "killed" not in run_matrix.INVALID_FINISH and "max_rounds" not in run_matrix.INVALID_FINISH
+    assert run_matrix.endpoint_alive("http://127.0.0.1:9/v1", "k") is False
