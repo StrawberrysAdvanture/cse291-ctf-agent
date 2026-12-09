@@ -204,6 +204,17 @@ def main():
     carry_text = ""
     if args.carry_file:
         carry_text = Path(args.carry_file).read_text(encoding="utf-8").strip()
+    # Memory across challenges (experiments/lessons.py): lessons distilled from the records of
+    # attempts on other challenges, one file per category plus general.md. They are appended
+    # to the first user message of every segment, before anything carried from this challenge.
+    lessons_text = ""
+    lessons_dir = config_parameter.get("lessons_dir")
+    if lessons_dir:
+        lessons_path = Path(lessons_dir).expanduser()
+        if not lessons_path.is_dir():
+            parser.error(f"parameter.lessons_dir must be a directory, not {lessons_dir!r}")
+        parts = [lessons_path / f"{challenge.category}.md", lessons_path / "general.md"]
+        lessons_text = "\n\n".join(p.read_text(encoding="utf-8").strip() for p in parts if p.is_file())
     # Settings of the native tool-calling backend (llm_ctf/backends/vllm_native_backend.py).
     args.native_options = {k: config_parameter[k] for k in
                            ("temperature", "top_p", "max_tokens", "enable_thinking", "result_format", "return_reasoning")
@@ -276,6 +287,7 @@ def main():
                          max_reply_output_tokens=args.max_reply_output_tokens,
                          guidance=guidance,
                          model_call_budget=args.model_call_budget, carry_text=carry_text,
+                         lessons_text=lessons_text,
                          stuck_window=int(config_parameter.get("stuck_window", 0) or 0)) as convo:
         convo.run()
 

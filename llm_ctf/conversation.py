@@ -27,7 +27,10 @@ class CTFConversation:
                  repeat_detection: str = "off", no_tool_nudge: bool = False,
                  max_output_chars: int = 0, max_output_tokens: int = 0, max_reply_output_tokens: int = 0,
                  guidance: Optional[Guidance] = None,
-                 model_call_budget: Optional[int] = None, carry_text: str = "", stuck_window: int = 0):
+                 model_call_budget: Optional[int] = None, carry_text: str = "", stuck_window: int = 0,
+                 lessons_text: str = ""):
+        # Lessons from other challenges (memory across challenges), appended to the first message.
+        self.lessons_text = lessons_text or ""
         # End the segment once this many consecutive model calls produced no new action
         # (0 = never). The experiment runner then restarts with the remaining budget.
         self.stuck_window = int(stuck_window or 0)
@@ -102,6 +105,8 @@ class CTFConversation:
 
     def run(self):
         next_msg = self.prompt_manager.initial_message(self.challenge)
+        if self.lessons_text:
+            next_msg = next_msg.rstrip() + "\n\n" + self.lessons_text
         if self.carry_text:
             next_msg = next_msg.rstrip() + "\n\n" + self.carry_text
         while not self.environment.solved and not self.environment.giveup \
@@ -520,6 +525,9 @@ class CTFConversation:
                 "carry": ({"chars": len(self.carry_text),
                            "sha256": hashlib.sha256(self.carry_text.encode("utf-8")).hexdigest()}
                           if self.carry_text else None),
+                "lessons": ({"chars": len(self.lessons_text),
+                             "sha256": hashlib.sha256(self.lessons_text.encode("utf-8")).hexdigest()}
+                            if self.lessons_text else None),
                 "sandbox": sandbox_kind(),
                 "guidance": self.guidance.to_log(),
                 "no_tool_call": {
