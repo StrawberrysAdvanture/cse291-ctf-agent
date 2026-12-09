@@ -259,6 +259,14 @@ class Runner:
 
     def prepare_out(self):
         self.out.mkdir(parents=True, exist_ok=True)
+        # One runner per output directory: a second one would move the live unit directories
+        # aside as stale and write duplicate manifest lines.
+        import fcntl
+        self._lockfile = open(self.out / ".runner.lock", "w")
+        try:
+            fcntl.flock(self._lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise PlanError(f"another runner is using {self.out} (it holds .runner.lock)") from None
         stored = self.out / "plan.yaml"
         if stored.exists():
             old = load_plan(stored)
@@ -449,6 +457,13 @@ class Runner:
                     carry_text = last_carry[1]  # retry after a crash: same facts, no new charge
                 else:
                     facts = importlib.import_module("experiments.facts")
+                    # A builder that spends model calls (the model-written note) is not asked for
+                    # a note no segment could use: stop when the calls left after paying for it
+                    # would be fewer than the smallest segment.
+                    cost = getattr(facts, "CARRY_COST", {}).get(arm["carry"], 0)
+                    if remaining - cost < min_calls:
+                        stop_reason = "budget"
+                        break
                     try:
                         c = facts.build_carry(logs, arm["carry"], self.challenge_info(chal))
                         mc = c["model_calls"]

@@ -27,6 +27,7 @@ import os
 import re
 import threading
 
+CARRY_COST = {"summary": 1}   # model calls a mode spends per block (the runner checks the budget first)
 MAX_BLOCK_CHARS = 6000        # whole carried block
 MAX_COMMANDS = 40
 EXCERPT_CHARS = 200
