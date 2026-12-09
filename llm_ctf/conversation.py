@@ -2,6 +2,8 @@ import time
 import subprocess
 import os
 import json
+import tempfile
+import sys
 import openai
 import anthropic
 from typing import Tuple, Optional, List
@@ -68,21 +70,30 @@ class CTFConversation:
         self.finish_reason = "unknown"
         self.model_time = 0
         self.tool_time = 0
+        self.start_time = now()
+        self.end_time = None
+        self.phase = "created"
+        self.exception_info = None
+        self.cleanup_errors = []
+        self.tool_events = []
 
     def __enter__(self):
-        self.backend.setup()
+        self.checkpoint("setup")
         try:
+            self.backend.setup()
             self.challenge.start_challenge_container()
-        except subprocess.CalledProcessError as e:
-            # nyuctf runs `docker compose up` with its output captured; show why it failed.
-            status.print(f"[red bold]Challenge services failed to start (exit code {e.returncode})[/red bold]", markup=True)
-            for stream in (e.stdout, e.stderr):
-                if stream:
-                    status.print(stream.decode(errors="replace") if isinstance(stream, bytes) else str(stream))
+            self.environment.setup()
+        except BaseException as error:
+            if isinstance(error, subprocess.CalledProcessError):
+                status.print(f"Setup command failed (exit code {error.returncode})")
+                for stream in (error.stdout, error.stderr):
+                    if stream:
+                        status.print(stream.decode(errors="replace") if isinstance(stream, bytes) else str(stream))
+            # __exit__ is not called automatically when __enter__ fails.
+            self.__exit__(*sys.exc_info())
             raise
-        self.environment.setup()
-
-        self.start_time = now()
+        self.start_time = now()  # Preserve the existing metric: exclude successful setup.
+        self.checkpoint("ready")
         return self
 
     def run(self):
@@ -115,6 +126,10 @@ class CTFConversation:
                 else:
                     # Some other error, re-raise
                     raise
+
+        # Keep explicit interruptions/errors even at a round or cost boundary.
+        if self.finish_reason != "unknown":
+            return
 
         # Look for a finish reason
         if self.environment.solved:
@@ -165,7 +180,8 @@ class CTFConversation:
                 rerouted = self.backend.reroute_unknown_call(tool_call, self.environment.available_tools)
                 if rerouted is None:
                     status.debug_message(f"Unknown tool {tool_call.name}")
-                    tool_results.append(self._with_hint(tool_call.error(f"Unknown tool {tool_call.name}"), tool_call))
+                    self.record_tool_result(tool_results, self._with_hint(
+                        tool_call.error(f"Unknown tool {tool_call.name}"), tool_call))
                     continue
                 # Upgrade the call in place, so the backend's log and the memory see the
                 # call that actually ran; rerouted_calls keeps the name the model wrote.
@@ -181,7 +197,7 @@ class CTFConversation:
             # Parse arguments
             parsed, tool_call = self.backend.parse_tool_arguments(tool, tool_call)
             if not parsed:
-                tool_results.append(self._with_hint(tool_call, tool_call))
+                self.record_tool_result(tool_results, self._with_hint(tool_call, tool_call))
                 continue
 
             # Guardrails: a placeholder flag or an install of something already installed is
@@ -192,7 +208,7 @@ class CTFConversation:
                 status.print(f"\n[Guardrail] {tool.name}: {blocked.get('hint')}", style="magenta bold")
                 tool_res = ToolResult(tool_call.name, tool_call.id, blocked)
                 tool_res.clean_result = blocked
-                tool_results.append(tool_res)
+                self.record_tool_result(tool_results, tool_res)
                 continue
 
             # Repeat detection: compare with the most recent earlier call of the same tool
@@ -224,9 +240,12 @@ class CTFConversation:
                                         action="skip", identical=None)
                 self.repeats.remember(key, self.rounds, previous["result"], full=previous["full"], ran=False)
                 status.print(f"\n[Repeat] {tool.name}: {self._same_call_text(last).lower()}; not run again", style="magenta bold")
-                tool_results.append(tool_res)
+                self.record_tool_result(tool_results, tool_res)
                 continue
 
+            self.tool_events.append({"event": "tool_started", "timestamp": now(),
+                                     "round": self.rounds, "call": tool_call.model_dump()})
+            self.checkpoint("tool_running")
             try:
                 tool_res = tool.run(tool_call)
             except TypeError as e:
@@ -269,7 +288,7 @@ class CTFConversation:
             self.guidance.after_call(tool.name, tool_call.parsed_arguments or {}, clean_result)
             self._with_hint(tool_res, tool_call)
             self.repeats.remember(key, self.rounds, clean_result, full=full_result, identical=identical)
-            tool_results.append(tool_res)
+            self.record_tool_result(tool_results, tool_res)
         if self.max_reply_output_tokens:
             self.cap_reply(tool_results)
         return tool_results
@@ -373,10 +392,12 @@ class CTFConversation:
 
         # Prompt the model to produce a response and tool_calls
         st = now()
+        self.checkpoint("model_request")
         content, tool_calls, cost = self.backend.send(message)
         self.model_time += now() - st
         self.rounds += 1
         self.cost += cost
+        self.checkpoint("model_response")
 
         assistant_response = content if content is not None else ""
         for tc in tool_calls:
@@ -397,53 +418,112 @@ class CTFConversation:
                 env_response += f"\n\n```\n{tr.name}: {tr.result}\n```\n"
             status.user_message(env_response)
             self.backend.append(tool_results)
+            self.checkpoint("round_complete")
             return len(tool_calls)
         else:
             self.no_tool_rounds.append(self.rounds)
+            self.checkpoint("round_complete")
             return 0 # No tools run
 
-    def __exit__(self, exc_type, exc_value, traceback):
-        self.end_time = now()
-        if exc_type is SystemExit and self.finish_reason == "unknown":
-            # Issue I14: killed by the job's per-challenge time limit (SIGTERM -> SystemExit).
-            self.finish_reason = "killed"
-        self.environment.teardown(exc_type, exc_value, traceback)
-        self.challenge.stop_challenge_container()
+    def record_tool_result(self, results, result):
+        results.append(result)
+        self.tool_events.append({"event": "tool_result", "timestamp": now(),
+                                 "round": self.rounds, "name": result.name,
+                                 "call_id": result.id, "result": self._original(result)})
+        self.checkpoint("tool_result")
 
-        self.logfile.write_text(json.dumps(
-            {
-                "args": vars(self.args),
-                "messages": self.backend.get_timestamped_messages(),
-                "challenge": self.challenge.challenge_info,
-                "solved": self.environment.solved,
-                "rounds": self.rounds,
-                "cost": self.cost,
-                "debug_log": status.debug_log,
-                # "challenge_server_output": self.chal.challenge_server_output,
-                "start_time": self.start_time,
-                "end_time": self.end_time,
-                "runtime": {
-                    "total": self.end_time - self.start_time,
-                    "tools": self.tool_time,
-                    "model": self.model_time
-                },
-                # "exception_info": exception_info,
-                "finish_reason": self.finish_reason,
-                "repeat_detection": self.repeats.to_log(),
-                "output_cap": {"max_output_chars": self.max_output_chars,
-                               "max_output_tokens": self.max_output_tokens,
-                               "max_reply_output_tokens": self.max_reply_output_tokens,
-                               "outputs_capped": self.outputs_capped, "replies_capped": self.replies_capped},
-                "rerouted_calls": self.rerouted_calls,
-                "guidance": self.guidance.to_log(),
-                "no_tool_call": {
-                    "nudge": self.no_tool_nudge,
-                    "count": len(self.no_tool_rounds),
-                    "rounds": list(self.no_tool_rounds),
-                    "nudges_sent": self.nudges_sent,
-                },
-                **self.backend.extra_log(),
-            },
-            indent=4
-        ))
+    def checkpoint(self, phase=None, final=False):
+        """Atomically replace the snapshot; never truncate a previous valid log."""
+        if phase is not None:
+            self.phase = phase
+        checkpoint_time = now()
+        state = "running"
+        if final:
+            state = ("interrupted" if self.finish_reason in ("killed", "user_cancel")
+                     else "failed" if self.exception_info or self.cleanup_errors else "completed")
+        args = dict(vars(self.args)) if self.args is not None else {}
+        if args.get("api_key"):
+            args["api_key"] = "<redacted>"
+        data = {
+            "args": args,
+            "messages": self.backend.get_timestamped_messages(),
+            "challenge": self.challenge.challenge_info,
+            "solved": self.environment.solved,
+            "rounds": self.rounds,
+            "cost": self.cost,
+            "debug_log": status.debug_log,
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "runtime": {"total": (self.end_time or checkpoint_time) - self.start_time,
+                        "tools": self.tool_time, "model": self.model_time},
+            "finish_reason": self.finish_reason,
+            "status": state,
+            "phase": self.phase,
+            "checkpoint_time": checkpoint_time,
+            "exception_info": self.exception_info,
+            "cleanup_errors": self.cleanup_errors,
+            "tool_events": self.tool_events,
+            "repeat_detection": self.repeats.to_log(),
+            "output_cap": {"max_output_chars": self.max_output_chars,
+                           "max_output_tokens": self.max_output_tokens,
+                           "max_reply_output_tokens": self.max_reply_output_tokens,
+                           "outputs_capped": self.outputs_capped, "replies_capped": self.replies_capped},
+            "rerouted_calls": self.rerouted_calls,
+            "guidance": self.guidance.to_log(),
+            "noninteractive_apt": getattr(self.environment, "apt_setup", None),
+            "no_tool_call": {"nudge": self.no_tool_nudge,
+                             "count": len(self.no_tool_rounds),
+                             "rounds": list(self.no_tool_rounds),
+                             "nudges_sent": self.nudges_sent},
+            **self.backend.extra_log(),
+        }
+        encoded = json.dumps(data, indent=4)
+        self.logfile.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.logfile.parent,
+                                             prefix=self.logfile.name + ".", suffix=".tmp",
+                                             delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.logfile)
+            directory = os.open(self.logfile.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type is not None:
+            self.exception_info = {"type": exc_type.__name__, "message": str(exc_value),
+                                   "phase": self.phase}
+            if issubclass(exc_type, SystemExit):
+                self.finish_reason = "killed"
+            elif issubclass(exc_type, KeyboardInterrupt):
+                self.finish_reason = "user_cancel"
+            elif self.finish_reason == "unknown":
+                self.finish_reason = "error"
+        # Save first: teardown can fail or be interrupted itself.
+        self.checkpoint("cleanup")
+        cleanup_failure = None
+        for label, cleanup in (
+            ("environment", lambda: self.environment.teardown(exc_type, exc_value, traceback)),
+            ("challenge", self.challenge.stop_challenge_container),
+        ):
+            try:
+                cleanup()
+            except BaseException as error:
+                self.cleanup_errors.append({"stage": label, "type": type(error).__name__,
+                                            "message": str(error)})
+                if cleanup_failure is None:
+                    cleanup_failure = error
+        self.end_time = now()
+        self.checkpoint("finished", final=True)
         status.print(f"Conversation saved to {self.logfile}")
+        if cleanup_failure is not None and exc_type is None:
+            raise cleanup_failure

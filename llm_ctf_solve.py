@@ -91,6 +91,11 @@ def main():
                              "tool-call format with an example instead of 'Please proceed...'. "
                              "Overrides the config's parameter.no_tool_nudge (default off).")
 
+    parser.add_argument("--noninteractive-apt", choices=["on", "off"], default=None,
+                        help="in the agent container, make apt-get assume yes and debconf "
+                             "non-interactive, so `apt-get install X` without -y does not abort. "
+                             "Overrides parameter.noninteractive_apt (default off).")
+
     # Log directory options
     parser.add_argument("--skip-exist", action="store_true", help="Skip existing logs and experiments")
     parser.add_argument("-L", "--logdir", default=str(script_dir / "logs" / getpass.getuser()), help="log directory to write the log")
@@ -141,7 +146,7 @@ def main():
             return value.strip().lower() in ("1", "true", "yes", "on")
         return bool(value)
 
-    for name in ("lenient_tool_calls", "stop_after_first_call"):
+    for name in ("lenient_tool_calls", "stop_after_first_call", "noninteractive_apt"):
         value = getattr(args, name)
         setattr(args, name, config_flag(name) if value is None else value == "on")
     for name in ("max_output_chars", "max_output_tokens", "max_reply_output_tokens"):
@@ -188,7 +193,8 @@ def main():
         status.print(f"[red bold]Challenge log {logfile} exists; skipping[/red bold]", markup=True)
         exit()
         
-    environment = CTFEnvironment(challenge, args.container_image, args.network)
+    environment = CTFEnvironment(challenge, args.container_image, args.network,
+                                 noninteractive_apt=args.noninteractive_apt)
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
     guidance = Guidance(error_hints=args.error_hints, guardrails=args.guardrails,
                         mistake_notes=args.mistake_notes)
