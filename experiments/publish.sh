@@ -28,7 +28,7 @@ usage="usage: CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <datase
 [ -n "${CTF_PROJECT_DIR:-}" ] || die "CTF_PROJECT_DIR is not set"
 PROJ="${CTF_PROJECT_DIR%/}"
 [ -d "$PROJ" ] || die "project directory missing: \$CTF_PROJECT_DIR"
-for t in score metrics memory_metrics digest figures sanitize; do
+for t in score metrics memory_metrics factorial toolless digest figures sanitize; do
     [ -f "experiments/$t.py" ] || die "tool missing: experiments/$t.py (run from the repository root)"
 done
 REPO=$(pwd -P)
@@ -284,6 +284,14 @@ do_memory() {
     run_py -m experiments.memory_metrics --out "$WORK/out" --dataset "$DATASET" --dest "$STAGE/memory" \
         || { rm -rf "$STAGE/memory"; return 1; }
 }
+do_contrasts() {
+    run_py -m experiments.factorial --out "$WORK/out" --dataset "$DATASET" --dest "$STAGE/report" \
+        || { rm -f "$STAGE/report/factorial.md" "$STAGE/report/factorial.csv"; return 1; }
+}
+do_toolless() {
+    run_py -m experiments.toolless --out "$WORK/out" --dest "$STAGE/report/toolless.md" >/dev/null \
+        || { rm -f "$STAGE/report/toolless.md"; return 1; }
+}
 do_figures() {
     [ -x "$FIGPY" ] || { echo "figure python missing: $FIGPY"; return 1; }
     local base=single
@@ -435,7 +443,7 @@ desc = {
     "plan.yaml": "the rendered plan the runner read",
     "hparams.txt": "the RUNTIME_HPARAMS block of the run log",
     "COMMIT": "the repository commit the job ran",
-    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv",
+    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv; experiments.factorial: factorial.md and .csv (contrasts over challenges); experiments.toolless: toolless.md",
     "memory": "experiments.memory_metrics: memory_summary.md, memory_units.csv, memory_transfers.csv",
     "figures": "experiments.figures: PNG figures and figures.md with their captions",
     "digests": "experiments.digest: one digest per unsolved unit, and index.csv",
@@ -478,6 +486,8 @@ if [ -n "$BASELINE" ]; then
     fi
 fi
 step "memory metrics" optional do_memory
+step contrasts optional do_contrasts
+step "tool-less replies" optional do_toolless
 step figures optional do_figures
 step digests optional do_digests
 step clean required do_clean

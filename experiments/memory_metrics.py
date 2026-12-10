@@ -482,7 +482,8 @@ def summary_md(data) -> tuple[str, list]:
     row("1a commands in later segments already run earlier", lambda a: pct(tsum(a, "commands_redone"), tsum(a, "commands")))
     row(f"1b same, first {FIRST_K} commands of each later segment", lambda a: pct(tsum(a, "first5_redone"), tsum(a, "first5_commands")))
     row("1c model calls before the first new command, mean", lambda a: mean_n([t["calls_before_first_new_command"] for t in T[a]]))
-    row("1d later segments with no new command", lambda a: pct(sum(t["no_new_command"] for t in T[a]), len(T[a])))
+    row("1d later segments with no new command (of which: no command at all)",
+        lambda a: pct(sum(t["no_new_command"] for t in T[a]), len(T[a])) + f"; {sum(t['commands'] == 0 for t in T[a])}")
     row("2 later submissions of an already-rejected flag", lambda a: pct(tsum(a, "resubmitted_rejected"), tsum(a, "submissions")))
     row("3a restarts with an unsubmitted flag-shaped string seen earlier", lambda a: pct(sum((t["unsubmitted_flaglike_before"] or 0) > 0 for t in T[a]), len(T[a])))
     row("3b such strings submitted in the next segment", lambda a: pct(tsum(a, "unsubmitted_flaglike_submitted_here"), tsum(a, "unsubmitted_flaglike_before")))
