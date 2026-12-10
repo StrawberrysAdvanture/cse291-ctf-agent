@@ -185,11 +185,12 @@ python -m experiments.metrics        --out <out> --dataset <dataset.json> --base
 python -m experiments.factorial      --out <out> --dataset <dataset.json> [--dest <dir>]
 python -m experiments.memory_metrics --out <out> --dataset <dataset.json> [--dest <dir>] [--arms a,b]
 python -m experiments.toolless       --out <out> [--out <out2> ...] [--dest <file.md>]
+python -m experiments.hazard         --out <out> --dataset <dataset.json> [--dest <dir>]   # events by position in the budget
 python -m experiments.digest         --out <out> --dataset <dataset.json> [--only unsolved|solved|all] [--arm NAME] [--dest <dir>]
 $CTF_PROJECT_DIR/tools/fig-env/bin/python -m experiments.figures --out <out> --baseline single [--arms a,b,c] [--title-suffix TEXT]
 ```
 
-`box_run.sh` has already run the first two. Each `metrics` run rewrites `<out>/report/`, so copy the report before running it with another `--baseline`. The default destinations are `<out>/report` for `factorial` and `memory_metrics`, `<out>/digests` for `digest` and `<out>/report/figures` for `figures`. `figures` needs matplotlib, which is not in the harness environment, so it runs with the Python of a separate environment; it reads the CSVs that `metrics` wrote, so run `metrics` first. `digest` and `experiments/LABELLING.md` belong together: read the protocol before assigning labels, and use `experiments.show <seg.json> --reasoning` to open a full log.
+`box_run.sh` has already run the first two. Each `metrics` run rewrites `<out>/report/`, so copy the report before running it with another `--baseline`. The default destinations are `<out>/report` for `factorial`, `memory_metrics` and `hazard`, `<out>/digests` for `digest` and `<out>/report/figures` for `figures`. `figures` needs matplotlib, which is not in the harness environment, so it runs with the Python of a separate environment; it reads the CSVs that `metrics` wrote, so run `metrics` first. `digest` and `experiments/LABELLING.md` belong together: read the protocol before assigning labels, and use `experiments.show <seg.json> --reasoning` to open a full log.
 
 ### 4.6 Publishing a bundle
 
@@ -198,7 +199,7 @@ CTF_PROJECT_DIR=<project dir> bash experiments/publish.sh <job-id> <dataset.json
 CTF_PROJECT_DIR=<project dir> bash experiments/publish.sh --scan-only <bundle dir> [<dataset.json>]
 ```
 
-The script reads `$CTF_PROJECT_DIR/am-runs/<job-id>/` without writing there. It works on a copy, runs `sanitize`, `metrics` (and `metrics` against `--baseline` when it is not `single`), `memory_metrics`, `factorial`, `toolless`, `figures` and `digest --only unsolved`, then cleans every text file, archives the traces and scans the result. The bundle is written to `$CTF_PROJECT_DIR/publish/<job-id>/` and the log to `$CTF_PROJECT_DIR/publish/.work/<job-id>/publish.log`. It needs a key file (`CTF_KEY_FILE`, default `$CTF_PROJECT_DIR/.vllm_key`), `CTF_PY` and `CTF_FIG_PY` (defaults `tools/harness-env/bin/python` and `tools/fig-env/bin/python`), and `tar`, `xz`, `split`. `CTF_SANITIZE_USER`, `CTF_SANITIZE_HOSTS` and `CTF_SANITIZE_ROOTS` (comma-separated) add names to replace and to scan for. The exit code is 1 when the scan finds anything; it then also writes `LEAK_FOUND`. The bundles under `logs/runs/` were copied there by hand from `publish/`.
+The script reads `$CTF_PROJECT_DIR/am-runs/<job-id>/` without writing there. It works on a copy, runs `sanitize`, `metrics` (and `metrics` against `--baseline` when it is not `single`), `memory_metrics`, `factorial`, `toolless`, `hazard`, `figures` and `digest --only unsolved`, then cleans every text file, archives the traces and scans the result. The bundle is written to `$CTF_PROJECT_DIR/publish/<job-id>/` and the log to `$CTF_PROJECT_DIR/publish/.work/<job-id>/publish.log`. It needs a key file (`CTF_KEY_FILE`, default `$CTF_PROJECT_DIR/.vllm_key`), `CTF_PY` and `CTF_FIG_PY` (defaults `tools/harness-env/bin/python` and `tools/fig-env/bin/python`), and `tar`, `xz`, `split`. `CTF_SANITIZE_USER`, `CTF_SANITIZE_HOSTS` and `CTF_SANITIZE_ROOTS` (comma-separated) add names to replace and to scan for. The exit code is 1 when the scan finds anything; it then also writes `LEAK_FOUND`. The bundles under `logs/runs/` were copied there by hand from `publish/`.
 
 ### 4.7 Viewing the first N replicates of a running job
 
@@ -226,7 +227,7 @@ $CTF_PROJECT_DIR/am-runs/<job-id>/
             unit.json          status (done or error), segments, calls charged, stop reason, carry statistics
             score.json         written by score.py --write
         units/<arm>/<challenge>/a<k>.stale-<time>/   an unfinished unit moved aside on resume
-        report/   units.csv segments.csv per_challenge.csv summary.md  (+ memory_*.csv, factorial.*, figures/)
+        report/   units.csv segments.csv per_challenge.csv summary.md  (+ memory_*.csv, factorial.*, hazard.*, figures/)
         digests/  <arm>/<challenge>.a<k>.md, index.csv
 ```
 
@@ -236,7 +237,7 @@ A published bundle (`publish/<job-id>/`, committed as `logs/runs/<job-id>/`):
 |---|---|
 | `README.md` | Job id, commit, model, dataset, list, budget, units per arm (done, error, missing), missing parts, contents |
 | `plan.yaml`, `hparams.txt`, `COMMIT` | The rendered plan, the `RUNTIME_HPARAMS` block of `run.log`, the commit the job ran |
-| `report/` | `summary.md`, `units.csv`, `segments.csv`, `per_challenge.csv`, `summary.vs-<arm>.md` when a baseline was named, `factorial.md` and `factorial.csv` (contrasts over challenges), `toolless.md` (replies without a tool call) |
+| `report/` | `summary.md`, `units.csv`, `segments.csv`, `per_challenge.csv`, `summary.vs-<arm>.md` when a baseline was named, `factorial.md` and `factorial.csv` (contrasts over challenges), `toolless.md` (replies without a tool call), `hazard.md` and `hazard.csv` (events by position in the budget, and later parts of the budget against a fresh first attempt) |
 | `memory/` | `memory_summary.md`, `memory_units.csv`, `memory_transfers.csv` |
 | `figures/` | PNG figures and `figures.md` with their captions |
 | `digests/` | One digest per unsolved unit and `index.csv` |

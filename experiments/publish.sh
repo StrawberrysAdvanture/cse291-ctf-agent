@@ -28,7 +28,7 @@ usage="usage: CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <datase
 [ -n "${CTF_PROJECT_DIR:-}" ] || die "CTF_PROJECT_DIR is not set"
 PROJ="${CTF_PROJECT_DIR%/}"
 [ -d "$PROJ" ] || die "project directory missing: \$CTF_PROJECT_DIR"
-for t in score metrics memory_metrics factorial toolless digest figures sanitize; do
+for t in score metrics memory_metrics factorial toolless hazard digest figures sanitize; do
     [ -f "experiments/$t.py" ] || die "tool missing: experiments/$t.py (run from the repository root)"
 done
 REPO=$(pwd -P)
@@ -258,6 +258,12 @@ PYEOF
     echo "arms with units: $ARMS_RUN"
     [ -n "$ARMS_RUN" ]
 }
+do_rescore() {
+    # Score the copy again with the scorer of this checkout, so that the bundle does not depend on
+    # the scorer version the job ran with (score.json of each unit and scores.csv are rewritten).
+    run_py -m experiments.score --out "$WORK/out" --dataset "$DATASET" --write | tail -5
+    [ "${PIPESTATUS[0]}" = 0 ]
+}
 do_sanitize() {
     run_py -m experiments.sanitize --out "$WORK/out" --dest "$WORK/traces" --key-file "$KEYFILE"
 }
@@ -291,6 +297,10 @@ do_contrasts() {
 do_toolless() {
     run_py -m experiments.toolless --out "$WORK/out" --dest "$STAGE/report/toolless.md" >/dev/null \
         || { rm -f "$STAGE/report/toolless.md"; return 1; }
+}
+do_hazard() {
+    run_py -m experiments.hazard --out "$WORK/out" --dataset "$DATASET" --dest "$STAGE/report" \
+        || { rm -f "$STAGE/report/hazard.md" "$STAGE/report/hazard.csv"; return 1; }
 }
 do_figures() {
     [ -x "$FIGPY" ] || { echo "figure python missing: $FIGPY"; return 1; }
@@ -443,7 +453,7 @@ desc = {
     "plan.yaml": "the rendered plan the runner read",
     "hparams.txt": "the RUNTIME_HPARAMS block of the run log",
     "COMMIT": "the repository commit the job ran",
-    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv; experiments.factorial: factorial.md and .csv (contrasts over challenges); experiments.toolless: toolless.md",
+    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv; experiments.factorial: factorial.md and .csv (contrasts over challenges); experiments.toolless: toolless.md; experiments.hazard: hazard.md and .csv (events by position in the budget)",
     "memory": "experiments.memory_metrics: memory_summary.md, memory_units.csv, memory_transfers.csv",
     "figures": "experiments.figures: PNG figures and figures.md with their captions",
     "digests": "experiments.digest: one digest per unsolved unit, and index.csv",
@@ -470,6 +480,7 @@ do_install() { rm -rf "$BUNDLE" && mv "$STAGE" "$BUNDLE"; }
 
 # ---------------------------------------------------------------- steps
 step copy required do_copy
+step "score again" required do_rescore
 step sanitize required do_sanitize
 step plan required do_plan
 step hparams optional do_hparams
@@ -488,6 +499,7 @@ fi
 step "memory metrics" optional do_memory
 step contrasts optional do_contrasts
 step "tool-less replies" optional do_toolless
+step "budget position" optional do_hazard
 step figures optional do_figures
 step digests optional do_digests
 step clean required do_clean
