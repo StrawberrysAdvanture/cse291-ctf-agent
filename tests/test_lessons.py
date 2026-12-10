@@ -213,7 +213,8 @@ def test_solved_spread_source_models_and_hidden_paths(tmp_path):
     dest, prov, _ = run(tmp_path, [out, other], "--hide-prefix", str(tmp_path))
     assert prov["run_models"]["<project dir>/out"]["model"] == "model-one"
     assert prov["run_models"]["<project dir>/other"] == {"model": "unknown", "source": "none",
-                                                         "finished_units_used_or_sampled_from": 1}
+                                                         "finished_units_used_or_sampled_from": 1, "units_used": 1}
+    assert prov["run_models"]["<project dir>/out"]["units_used"] == 4      # 3 rev + 1 crypto, all used
     assert {u["source_model"] for u in prov["units"]["crypto"]} == {"model-one", "unknown"}
     text = (dest / "provenance.json").read_text(encoding="utf-8")
     assert str(tmp_path) not in text and str(tmp_path).replace("\\", "\\\\") not in text
