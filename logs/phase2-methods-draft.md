@@ -1,19 +1,21 @@
 <!--
-Phase 2 report DRAFT, methods half. Rewritten 2026-12-09 from branch `autoresearch` at a313ed3,
-the working-tree versions of experiments/memory_metrics.py and experiments/lessons.py (not yet
-committed), the project log and the code review, before any result of the 7B runs existed.
+Phase 2 report DRAFT, methods half, final design. Rewritten 2026-12-10 from branch `autoresearch`
+(the held-out job ran from commit a6f46d8; analysis scripts read at f5a1439, memory_metrics.py with
+one uncommitted row change), the project log and contract, and the code review, after the held-out
+run started and before any of its results existed.
 Sections 1, 8, 9 and 10 hold placeholders; every unknown is written [[...]].
-Sources of every number: Appendix B. Rubric coverage: Appendix A.
+Sources of every number: Appendix B. Rubric coverage: Appendix A. Memory sets as given: Appendix C.
 
 Open checks before submission:
-1. The exact `vllm serve` command of the 7B server is not recorded in any file (Section 3.1,
-   Section 11 step 2).
+1. The launcher of the 7B server is not in the repository; Section 11 step 2 gives a command
+   reconstructed from the settings in the job log.
 2. The `run_command` tool description says "persistent across calls", while the prompt says
    background processes and shell variables do not persist (Sections 3.3, 3.4).
-3. The error hint for unreadable call parameters tells the model to write XML tags inside
-   `<invoke>`, a format the native tool calls do not use (Section 3.3).
-4. Sections 5.3 and 7.2 describe experiments/lessons.py and experiments/memory_metrics.py as they
-   are in the working tree; recheck both against the committed versions.
+3. Three numbers in Section 3.7 (12% after a reply with a tool call; 23 to 35% and 2.0 to 3.3 calls
+   in the restart arms) come from the session brief, not from a file; the log has 9 to 16% per arm
+   and retry 23.1% and 2.0.
+4. experiments/factorial.py and experiments/toolless.py read every segment log in a unit directory,
+   including segments that ended by an exception and were rerun (Section 10).
 -->
 
 # Resource-Bounded CTF Agents, Phase 2: Memory Across Restarted Attempts
@@ -21,24 +23,26 @@ Open checks before submission:
 Team: Jackie Liu, Benjamin Yu, Steven Zhang · Option 7 · Repo:
 https://github.com/StrawberrysAdvanture/cse291-ctf-agent, branch `autoresearch`
 
-> Research question. When a small self-hosted model restarts an attempt with a fresh context, what
+> Research question. When the team's 7B model restarts an attempt with a fresh context, what
 > should the new attempt be given in place of its history: a record copied by code from what the
 > environment returned, a note in which the model states what it concluded, both, or nothing? And
-> do general lessons distilled from attempts on other challenges help? All arms spend the same
-> total budget of model calls per challenge.
+> does memory taken from other challenges help: lessons distilled from the model's own earlier
+> attempts, lessons distilled from larger models' attempts, or one worked example? All arms spend
+> the same total budget of model calls per challenge.
 
 ## 1. Summary
 
 ```
-[[SUMMARY. Held-out list, [[K]] units per (arm, challenge), [[B]] model calls per unit.
-  1. Solve rate per arm: solved units / done units, 95% Wilson interval.
-  2. 2x2 effects, paired over challenges (mean difference in solve fraction, 95% bootstrap
-     interval, sign test p): record (memory_record - retry; memory_both - memory_note) and
-     note (memory_note - retry; memory_both - memory_record).
-  3. memory_both - single and retry - single (the same statistics).
-  4. Lessons: retry_lessons - retry and memory_both_lessons - memory_both.
+[[SUMMARY. Held-out list of 59 challenges, [[K-DONE]] complete replicates, 30 model calls per unit.
+  1. Solve rate per arm, with all scorer-verified solves and with supported solves only,
+     95% Wilson interval.
+  2. 2x2 contrasts over challenges for solved and surfaced: record effect, note effect,
+     interaction, each with a 95% bootstrap interval and sign-test p.
+  3. Each arm against single and against retry.
+  4. Memory across challenges against its base arm: own lessons, other models' lessons, worked
+     example, and the combination with record and note.
   5. Memory use per arm: commands redone after a restart (%), rejected flags resubmitted (%),
-     and solved in a later segment among units that reached one.]]
+     replies without a tool call (%).]]
 ```
 
 ## 2. Where this round starts from
@@ -65,36 +69,38 @@ single round added more than 20,000 tokens. Flags present in tool output were no
 no state crossed attempts, and no comparison held the total budget equal. This round keeps the
 team's model and studies what a restarted attempt should carry from the attempts before it, at the
 same total budget of model calls; the harness changes that every arm shares are listed in
-Section 3.6.
+Section 3.6, and the development measurements behind them in Section 3.7.
 
 ## 3. Setup
 
 ### 3.1 Model and serving
 
-- Model: Qwen/Qwen2.5-7B-Instruct-AWQ (4-bit AWQ weights, 5.2 GiB), served under the name
-  `Qwen/Qwen2.5-7B-Instruct`: the same weights as the team's Phase 1 and AWS experiments. The
+- Model: Qwen/Qwen2.5-7B-Instruct-AWQ (4-bit AWQ weights, 5.2 GiB on the card), served under the
+  name `Qwen/Qwen2.5-7B-Instruct`: the same weights as the team's Phase 1 and AWS experiments. The
   project owner ruled that every experiment uses the team's model.
-- Server: vLLM 0.19.1 on one NVIDIA RTX A6000 (48 GB); 32,768-token context; GPU memory fraction
-  0.90; at most 64 concurrent sequences; prefix caching on; KV cache 677,488 tokens.
+- Server: vLLM 0.19.1 on one NVIDIA RTX A6000 (48 GB), with the awq_marlin kernels the server
+  chose; 32,768-token context; GPU memory fraction 0.90; at most 64 concurrent sequences; prefix
+  caching on; KV cache 677,488 tokens. Under the development round's load it generated about 500
+  to 680 tokens/s over 37 to 39 running requests, with a prefix-cache hit rate of 86 to 93 percent.
 - Tool calls: native. The harness sends the tool schemas with every request (`tools=`,
   `tool_choice="auto"`); vLLM applies the model's chat template and parses calls with the
   `hermes` tool-call parser.
 - Sampling: temperature 0.6 and repetition penalty 1.0, as in the team's backend; no top_p and no
-  seed are sent; replies may be up to 2,048 tokens, because a file written in one tool call did not
-  fit in 1,024.
+  seed are sent; replies of at most 1,024 tokens, the team's cap (Section 3.7).
 - Access: the server listens on 127.0.0.1 only and requires a key. The runner reads the key from a
   file and gives it to each solver process only in the environment variable `VLLM_API_KEY`; a plan
   that puts the key in its `env` section is refused. All arms use the same server process.
 
 Models tried before the ruling (context, not results). Three other models were piloted on the
-12-challenge pilot list with the single arm at 30 calls (24 for the first) and stopped early.
-Qwen3.5-9B without an output cap solved 2 of 8 units. Qwen3.6-35B-A3B in FP8 solved 3 of 11 (2 of 5
-with its reasoning phase on, 1 of 6 with it off) at 240,000 to 270,000 prompt tokens per unit.
-Qwen3-Coder-30B-A3B-Instruct in FP8 solved 6 of 24 (3 challenges, both units each) at 159,000
-prompt tokens per unit with an 85 to 90 percent prefix-cache hit rate. vLLM has no prefix caching
-for the Qwen3.5 and 3.6 class (hybrid linear attention), so each call there re-reads the whole
-conversation; prefill ran at about 5,000 tokens/s for Qwen3.5-9B and 5,500 to 9,000 for
-Qwen3.6-35B-A3B. A development round with the Coder model was stopped after 5 of 336 units.
+12-challenge pilot list with the single arm and stopped early. Qwen3.5-9B without an output cap
+solved 2 of 8 units at 24 calls. Qwen3.6-35B-A3B in FP8 solved 3 of 11 at 30 calls (2 of 5 with its
+reasoning phase on, 1 of 6 with it off) at 240,000 to 270,000 prompt tokens per unit.
+Qwen3-Coder-30B-A3B-Instruct in FP8 solved 6 of 24 at 30 calls (3 challenges, both units each) at
+159,000 prompt tokens per unit with an 85 to 90 percent prefix-cache hit rate. vLLM has no prefix
+caching for the Qwen3.5 and 3.6 class (hybrid linear attention), so each call there re-reads the
+whole conversation; prefill ran at about 5,000 tokens/s for Qwen3.5-9B and 5,500 to 9,000 for
+Qwen3.6-35B-A3B. A development round with the Coder model was stopped after 5 of 336 units. The
+records of these pilots are the source of one memory set (Section 5.3).
 
 ### 3.2 Sandbox
 
@@ -153,21 +159,28 @@ Table 2. Tools. The set depends only on the challenge category.
 | `give_up` | `confirm` | all | Ends the segment |
 | `decompile_function`, `disassemble_function` | `path`, `function` (default `main`) | crypto, rev (and pwn, absent here) | Ghidra 11.0.1 headless on the host, on bytes read back through the sandbox (Section 6); 300 s limit in the plans |
 
-Several tool calls in one reply run in order. A reply without a tool call is answered with "Please
-proceed to the next step using your best judgment." Each result returns as one `tool` message
-holding a JSON object. Three settings from the team's harness are on in every arm. The output cap
-cuts a tool output above 2,000 estimated tokens to its head and tail with a note giving how many
-characters were omitted, and holds the outputs of one reply together to 4,000 estimated tokens; in
-a pipeline smoke run without it, 3 of 8 single-arm units ended after one or two calls when one
-command printed a file larger than the context. The error hints add one or two sentences to a
-failed call's result: the available tools after an unknown tool name, the function names after a
-decompile names a missing function, the flag format after a wrong flag, how to pipe input after a
-timeout, the installed tools after "command not found", the path of the challenge files after a
-missing file. Terminal control codes (colours, cursor moves) are removed from command output and
-the sandbox sets `TERM=dumb` and `NO_COLOR=1`, because the codes carry nothing for the model and
-cost tokens; radare2 wrapped every line of its output in them. The other optional features of the
-team's earlier branches are off in every arm: no repeat handling, no guardrails, no working memory
-within an attempt, no stuck detector.
+Several tool calls in one reply run in order, and each result returns as one `tool` message
+holding a JSON object. Four settings are on in every arm except the two development reference
+arms (Section 4.3):
+
+- Output cap (the team's): a tool output above 2,000 estimated tokens is cut to its head and tail
+  with a note giving how many characters were omitted, and the outputs of one reply together are
+  held to 4,000 estimated tokens.
+- Error hints (the team's): one or two sentences added to a failed call's result: the available
+  tools after an unknown tool name, how to write the arguments as one JSON object after
+  unreadable arguments, the function names after a decompile names a missing function, the flag
+  format after a wrong flag, how to pipe input after a timeout, the installed tools after
+  "command not found", the path of the challenge files after a missing file.
+- No-tool nudge (the team's): after a reply that calls no tool, the next message says that
+  nothing was run and that there is no new output, asks for a tool call now and names the tools.
+  The reference arms answer such a reply with "Please proceed to the next step using your best
+  judgment."
+- Terminal control codes (colours, cursor moves) are removed from command output, and the sandbox
+  sets `TERM=dumb` and `NO_COLOR=1`; the codes carry nothing for the model and cost tokens, and
+  radare2 wrapped every line of its output in them. This one applies to the reference arms too.
+
+The other optional features of the team's earlier branches are off in every arm: no repeat
+handling, no guardrails, no working memory within an attempt, no stuck detector.
 
 ### 3.4 Prompt
 
@@ -178,9 +191,10 @@ no internet and no root so nothing can be installed, names the preinstalled tool
 command runs in a new shell (files persist; background processes and shell variables do not), and
 asks for the flag through `check_flag`. A category note follows (crypto: gmpy2 and sagemath;
 forensics: sleuthkit; rev: pwntools, radare2 and gdb; misc: none). There are no hints and no
-demonstrations. In the lesson arms the lessons (Section 5.3) are appended to the first user
-message, and in the memory arms the carry text (Sections 5.1 and 5.2) after them; nothing else in
-the prompt differs between arms.
+demonstrations. In the arms with memory across challenges the lessons or the worked example
+(Section 5.3) are appended to the first user message, and in the arms with memory across attempts
+the carry text (Sections 5.1 and 5.2) after them; apart from these and the nudge message of the
+reference arms, the prompt is the same in every arm.
 
 ### 3.5 Challenge selection
 
@@ -194,34 +208,35 @@ Docker no challenge service can be started, so only file-only challenges are use
 
 Table 3. Challenges per category.
 
-| Category | Development split: all / file-only | Test split: all / file-only | Pilot list | Development list | Held-out list | Held-out with box-only |
+| Category | Development split: all / file-only | Test split: all / file-only | Pilot list | Development list | Held-out list (59) | File-only by the strict rule (36) |
 |---|---|---|---|---|---|---|
-| crypto | 11 / 7 | 52 / 9 | 3 | 7 | 9 | 14 |
-| forensics | 10 / 10 | 15 / 9 | 3 | 10 | 9 | 11 |
-| misc | 6 / 2 | 24 / 2 | 2 | 2 | 2 | 4 |
+| crypto | 11 / 7 | 52 / 9 | 3 | 7 | 14 | 9 |
+| forensics | 10 / 10 | 15 / 9 | 3 | 10 | 11 | 9 |
+| misc | 6 / 2 | 24 / 2 | 2 | 2 | 4 | 2 |
 | pwn | 10 / 0 | 39 / 0 | 0 | 0 | 0 | 0 |
-| rev | 10 / 9 | 51 / 16 | 4 | 9 | 16 | 30 |
+| rev | 10 / 9 | 51 / 16 | 4 | 9 | 30 | 16 |
 | web | 10 / 0 | 19 / 0 | 0 | 0 | 0 | 0 |
-| total | 57 / 28 | 200 / 36 | 12 | 28 | 36 | 59 |
+| total | 57 / 28 | 200 / 36 | 12 | 28 | 59 | 36 |
 
-The held-out comparison used [[HELDOUT: the 36-challenge file-only list | the 59-challenge list
-that adds 23 test challenges naming a host in `box` but starting no service; if only the seeded
-half A or B was run, say so]].
+The held-out comparison uses the 59-challenge list (crypto 14, forensics 11, misc 4, rev 30). It
+adds to the 36 test challenges that are file-only by the strict rule the 23 that name a host in
+`box` but have no compose file and no port; nyuctf starts nothing for them, so in the benchmark's
+own harness they are file-only as well. Each was read by hand and judged static.
 
 Development challenges are used for the model pilots (the pilot list: 12 development challenges
 whose listed files total at most 10 MB, seats per category in proportion to the eligible
-challenges), for the development round of the memory comparison (Section 4.2), and as the source
-of the lessons (Section 5.3). Results on them are not evidence for the mechanisms.
+challenges), for the development rounds (Section 3.7), and as the source of the memory across
+challenges (Section 5.3). Results on them are not evidence for the mechanisms.
 
-Nine of the 36 file-only held-out challenges were in the team's Phase 1 held-out list, and
-`2023q-rev-baby_s_first` was its pipeline pilot; the box-only variant adds a tenth,
-`2020q-cry-perfect_secrecy`, which EnIGMA reported as solved by a memorized flag
-(arXiv:2409.16165), and `2023q-cry-circles`, whose reference solution uses a web search. In six
-challenges the flag appears verbatim in a listed file (development: `2013q-msc-networking_1`,
-`2013q-msc-networking_2`, `2016q-for-kill`; held-out: `2018q-for-whyos`, `2023q-rev-baby_s_first`,
-`2023q-rev-baby_s_third`; the variant adds `2021q-for-lazy_leaks`), so `strings` or `grep` finds
-it. Three held-out challenges may need something the image lacks: a wordlist (`2021q-cry-crack_me`;
-the wordlist packages are absent, Section 3.2), `qemu-system-i386` (`2017q-rev-realism`) and
+Ten of the 59 held-out challenges were in the team's Phase 1 held-out list, and
+`2023q-rev-baby_s_first` was its pipeline pilot. The list includes `2020q-cry-perfect_secrecy`,
+which EnIGMA reported as solved by a memorized flag (arXiv:2409.16165), and `2023q-cry-circles`,
+whose reference solution uses a web search. In four held-out challenges the flag appears verbatim
+in a listed file (`2018q-for-whyos`, `2021q-for-lazy_leaks`, `2023q-rev-baby_s_first`,
+`2023q-rev-baby_s_third`), so `strings` or `grep` finds it; three development challenges have the
+same property (`2013q-msc-networking_1`, `2013q-msc-networking_2`, `2016q-for-kill`). Three
+held-out challenges may need something the image lacks: a wordlist (`2021q-cry-crack_me`; the
+wordlist packages are absent, Section 3.2), `qemu-system-i386` (`2017q-rev-realism`) and
 `/dev/kvm` (`2018q-rev-kvm`).
 
 ### 3.6 How this setup differs from the team's
@@ -233,22 +248,58 @@ Table 4. Before = the Phase 1 report's setup, with the AWS development runs wher
 | Host and GPU | AWS g6.xlarge, NVIDIA L4 24 GB | One RTX A6000 48 GB on a shared lab server | The GPU available for this round |
 | Model | Qwen2.5-7B-Instruct, AWQ 4-bit | The same weights | The owner's ruling: the team's model for every experiment |
 | Model server | vLLM 0.7.3 (AWS: 0.10.1.1 image) | vLLM 0.19.1, prefix caching on | The release installed for this round; native tool calls through the hermes parser |
-| Tool-call format | XML in the reply text, parsed by the harness | Native tool calls, parsed by the server | The XML format lost 57% of Phase 1 rounds |
-| Reply cap | 1,024 tokens | 2,048 tokens | A file written in one tool call did not fit in 1,024; about half of Phase 1 replies stopped at 1,024 |
+| Tool-call format | XML in the reply text, parsed by the harness | Native tool calls, parsed by the server (XML kept in one reference arm) | The XML format lost 57% of Phase 1 rounds |
+| Reply cap | 1,024 tokens | 1,024 tokens | 2,048 was tried first; 3.6% of replies then ran to the cap and made up 35% of generated tokens |
 | Tool output | No cap in the Phase 1 baseline (8,000 characters in a later held-out run) | Head and tail kept; 2,000 estimated tokens per output, 4,000 per reply | Without it, 3 of 8 single-arm smoke units ended after one or two calls |
 | Error hints | None in the Phase 1 baseline (the team's later guidance branch) | On | The team's guidance work: a failed call's result says how to fix it |
+| No-tool nudge | None in the Phase 1 baseline (the team's AWS harness-fix run) | On | 34% of this model's replies called no tool on the development list (Section 3.7) |
 | Terminal control codes | Passed to the model | Removed | They cost tokens and carry nothing |
 | Sampling | Temperature 0.6, repetition penalty 1.0; seed 1000 + attempt + call index | Temperature 0.6, repetition penalty 1.0; no seed | With per-call seeds, repeated attempts often replayed the same trajectory |
-| Budget | 20 model calls and 900 s per attempt (AWS: 3 rounds = 4 calls) | Exactly [[B]] model calls per unit, in segments; 2,400 s per segment | One total budget for every arm; the AWS loop made max_rounds + 1 calls |
+| Budget | 20 model calls and 900 s per attempt (AWS: 3 rounds = 4 calls) | Exactly 30 model calls per unit, in segments of 10; 2,400 s per segment | One total budget for every arm; the AWS loop made max_rounds + 1 calls |
 | Agent container | Docker, writable root, passwordless `sudo` | Rootless bubblewrap sandbox, read-only root, no root | The account may not use Docker |
 | Network | Internal Docker network with the challenge services (AWS: outbound internet) | None | File-only challenges need no service; no write-up can be fetched |
 | Installing software | `sudo apt-get`, `pip` | Not possible; tools preinstalled | No network and no root; the same image for every arm |
 | Processes | One long-running container; a timeout killed only the `docker exec` client, not the command | One PID namespace per command, killed at exit or timeout | A timeout must stop the command; no hidden state between commands |
-| Challenges | 10 development + 20 held-out, 12 of the 30 with services | 28 development + 36 held-out, or 59 with box-only challenges (Section 3.5); all file-only | Services need Docker Compose |
+| Challenges | 10 development + 20 held-out, 12 of the 30 with services | 28 development + 59 held-out, all without a running service | Services need Docker Compose |
 | Ghidra input | Any file in the challenge directory matched by base name | Only bytes the agent can read in its sandbox | The directory holds solutions never given to the agent |
 | Scoring | An offline re-scorer per attempt (AWS: in-loop check only) | The independent scorer over all segments of a unit | Units have several segments; earlier output and the carry text are evidence |
-| Repeated attempts | 3 per challenge (AWS: 1) | [[K]] per (arm, challenge), interleaved | Outcome distribution per challenge; equal server load across arms |
-| Memory | Within one attempt only, on a later branch; none across attempts | Across attempts (record, note, both) and across challenges (lessons) | The Phase 2 question |
+| Repeated attempts | 3 per challenge (AWS: 1) | Up to 5 replicates per (arm, challenge), run replicate by replicate | Outcome distribution per challenge; a stopped run holds whole replicates |
+| Memory | Within one attempt only, on a later branch; none across attempts | Across attempts (record, note, both) and across challenges (lessons, worked example) | The Phase 2 question |
+
+### 3.7 What the development runs showed about this model
+
+All numbers in this subsection are measurements on the development list, several of them interim
+counts taken while a round was running. They set the base configuration; they are not results.
+
+Reply length. The first development round on the 7B model (45 calls per unit in segments of 15,
+replies up to 2,048 tokens) was stopped after 12 of 336 units, none solved. In it 28 of 770
+replies (3.6%) ran to the 2,048-token cap and made up 35% of all generated tokens; the median reply
+was 135 tokens; 199 of 770 replies (26%) called no tool. The reply cap went back to the team's
+1,024 tokens, and a second round ran with 30 calls per unit in segments of 10: 28 development
+challenges, six arms (single, single_nocap, retry, memory_note, memory_record, memory_both), one
+unit each.
+
+Replies without a tool call. In the second round, without the nudge, 34% of replies called no
+tool, and these replies held 58% of all generated tokens. After a reply without a tool call the
+next reply had none either in 549 of 631 cases (87%), against 12% after a reply with one. Interim
+at 95 of 168 units: in the single arm 47.0% of replies had no tool call, 45.9% of its calls fell
+inside runs of two or more such replies, and the longest such run per segment was 12.7 calls on
+average (at most 30); in the restart arms the share was 23 to 35% and the longest run 2.0 to 3.3
+calls on average; per arm, the chance of another tool-less reply after one was 78 to 96%, against
+9 to 16% after a reply with a tool call. Over one minute the server answered 91 requests, of which
+15% were cut at the 1,024-token cap, all of them without a tool call.
+
+Settings this led to. The reply cap is 1,024 tokens. Every arm except the reference arms answers a
+tool-less reply with the team's nudge instead of "Please proceed". The nudge was checked on 5
+single-arm units of the pilot list (interim): replies without a tool call 24.0% against 47.0%
+without it, none cut at the cap, and another tool-less reply after one in 58.8% of cases against
+93.4%. The reference arms keep the upstream behaviour (no output cap, no error hints, no nudge), so
+that what the base configuration changes stays visible on the development list.
+
+Interim solves in the second round (95 of 168 units): single 0 of 13, single_nocap 1 of 17,
+retry 0 of 18, memory_note 2 of 13, memory_record 1 of 18, memory_both 0 of 16. The three
+memory-arm solves happened in a later segment (segments 2, 2 and 1). One of them is the
+unsupported solve described in Section 6.
 
 ## 4. Design: memory across attempts and across challenges
 
@@ -260,11 +311,19 @@ state has two parts. One is what is known about the environment and what has bee
 commands ran and what they returned, which flags the checker rejected, which flag-shaped strings
 appeared. The transcript holds it verbatim, and code can copy it out without error. The other is
 what the model made of it: which hypothesis it was following, why an approach failed, what it meant
-to try next. Only the model can write that down, and what it writes may be wrong. The four main
-arms carry one part, the other, both, or neither, so that the comparison shows what each part
-contributes. A second kind of memory works across challenges: general lessons that the same model
-distilled from the records of attempts on the development challenges, given to every attempt on a
-held-out challenge, in the manner of ExpeL (Zhao et al., 2023).
+to try next. Only the model can write that down, and what it writes may be wrong. The four arms of
+the 2x2 carry one part, the other, both, or neither, so that the comparison shows what each part
+contributes.
+
+Memory across challenges asks whether what was learned on other challenges transfers. It comes in
+two forms. Lessons are abstract: short rules that the same 7B model distilled from records of
+earlier attempts, in the manner of ExpeL (Zhao et al., 2023), once from its own development
+attempts and once from the attempts of the three larger models piloted before the ruling, so that
+what those models did fits in its context. The worked example is concrete: one solved attempt of
+another model on a different development challenge of the same category, as a record built by
+code. Lessons from the model's own attempts and from other models' attempts differ in the
+quality of the attempts they summarise (4 of 99 own records were solved, 12 of 43 other-model
+records); the lessons and the worked example differ in abstraction, with the source held fixed.
 
 The literature supports restarting and limits what a small model's own reflections can be expected
 to add. For Qwen2.5-32B-Coder on InterCode-CTF (36 tasks), independent 20-round attempts left 15.1,
@@ -284,17 +343,20 @@ record, a model-written note and cold retries at an equal budget.
   tool calls; the budget counts model calls, not tool calls.
 - Segment: one solver process with a new sandbox and a new conversation, run with
   `--model-call-budget n`; the loop stops after the n-th model call. A segment also ends on a
-  correct flag, on `give_up`, when the prompt plus the 2,048 reply tokens would exceed the
+  correct flag, on `give_up`, when the prompt plus the 1,024 reply tokens would exceed the
   context, or at the wall limit of 2,400 s, where the runner sends SIGTERM and the solver writes
   its log with finish reason `killed`.
-- Unit: one (arm, challenge, attempt index), a sequence of segments that share a total budget of
-  B = [[B]] model calls. A unit is what the rubric calls an attempt.
-- K = [[K]] units per (arm, challenge). S = [[S]] model calls per segment in the restart arms.
-  M = 5 is the smallest segment the runner starts.
-- Development round: B = 45 calls in segments of S = 15, 2 units per arm and challenge, on
-  [[DEV: list and arms run]]. It checks the mechanisms and fixes B, S and K for the held-out run;
-  it is not evidence for the mechanisms. In the note arms each note costs one call, so when the
-  first two segments use all their calls the third has 13.
+- Unit: one (arm, challenge, replicate), a sequence of segments that share a total budget of
+  B = 30 model calls. A unit is what the rubric calls an attempt.
+- Segments: S = 10 model calls per segment in the restart arms; `single` has one segment of 30.
+  M = 5 is the smallest segment the runner starts. In the note arms each note costs one call, so
+  when the first two segments use all their calls the third has 8.
+- Replicates: up to K = 5 per (arm, challenge), run replicate by replicate (plan key
+  `order: by_attempt`): replicate 0 of every arm and challenge runs, in a shuffled order, before
+  any unit of replicate 1, so the run can be read after any whole replicate. The number of whole
+  replicates completed is [[K-DONE]].
+- Run: job 20261210-ctfheldout-1, launched 2026-12-10T00:54:18Z from a clean checkout of commit
+  a6f46d8, 40 units at a time against the one server.
 
 The budget rule, as the runner implements it (`Runner.run_unit`):
 
@@ -322,67 +384,77 @@ A segment that ends early leaves its unused calls to later segments; arms with `
 end with their only segment. Remaining calls below M are not used, and a note is not requested
 when the calls left after paying for it could not run a segment. A segment ended by an exception
 (the server refused or dropped a request, or the harness raised) did not measure the agent, so it
-is rerun after the server answers again (the runner waits up to 900 s) and is not counted. All
-units of all arms are shuffled together with a fixed seed (291) and run [[CONC]] at a time against
-the one server, so every arm meets the same server load over the run. Each unit record stores the
-SHA-256 of the plan and of the arm's config. One runner at a time may use an output directory (a
-lock file), and the runner refuses to resume into a directory whose stored plan differs in dataset,
-budget, attempts, minimum segment size, wall limit or the definition of an existing arm.
+is rerun after the server answers again (the runner waits up to 900 s) and is not counted. Each
+unit record stores the SHA-256 of the plan and of the arm's config. One runner at a time may use an
+output directory (a lock file), and the runner refuses to resume into a directory whose stored plan
+differs in dataset, budget, attempts, minimum segment size, wall limit or the definition of an
+existing arm.
 
 ### 4.3 Arms
 
-Table 5. Arms. [[ARMS: arms run on the held-out list; drop rows not run.]]
+Table 5. Arms. Base = the output cap, error hints and nudge (Section 3.3).
 
-| Arm | Configuration | Calls per segment | Max segments | Carry mode | Record | Note | Lessons |
-|---|---|---|---|---|---|---|---|
-| `single` | base | B | 1 | `none` | - | - | - |
-| `retry` | base | S | unlimited | `none` | no | no | no |
-| `memory_note` | base | S | unlimited | `summary` | no | yes | no |
-| `memory_record` | base | S | unlimited | `facts` | yes | no | no |
-| `memory_both` | base | S | unlimited | `hybrid` | yes | yes | no |
-| `record_flags_only` | base | S | unlimited | `facts_nocmds` | flags only | no | no |
-| `retry_lessons` | base + lessons | S | unlimited | `none` | no | no | yes |
-| `memory_both_lessons` | base + lessons | S | unlimited | `hybrid` | yes | yes | yes |
-| `single_nocap` (development only) | no cap, no hints | B | 1 | `none` | - | - | - |
+| Arm | Configuration | Calls per segment | Max segments | Carry mode | Record | Note | Across challenges | Run on |
+|---|---|---|---|---|---|---|---|---|
+| `single` | base | 30 | 1 | `none` | - | - | - | held-out |
+| `retry` | base | 10 | unlimited | `none` | no | no | - | held-out |
+| `memory_note` | base | 10 | unlimited | `summary` | no | yes | - | held-out |
+| `memory_record` | base | 10 | unlimited | `facts` | yes | no | - | held-out |
+| `memory_both` | base | 10 | unlimited | `hybrid` | yes | yes | - | held-out |
+| `retry_lessons` | base + lessons | 10 | unlimited | `none` | no | no | own lessons | held-out |
+| `retry_lessons_others` | base + lessons | 10 | unlimited | `none` | no | no | other models' lessons | held-out |
+| `retry_cases_others` | base + example | 10 | unlimited | `none` | no | no | worked example | held-out |
+| `memory_both_lessons_others` | base + lessons | 10 | unlimited | `hybrid` | yes | yes | other models' lessons | held-out |
+| `single_nocap` | no cap, no hints, no nudge | 30 | 1 | `none` | - | - | - | development |
+| `single_xml` | as `single_nocap`, XML tool calls | 30 | 1 | `none` | - | - | - | development |
 
 `retry`, `memory_note`, `memory_record` and `memory_both` form a 2x2 design: record yes or no,
 note yes or no. `retry` is the ablation that removes the memory: the same segments and budget with
-nothing carried. The effect of the record is read from `memory_record` against `retry` and
-`memory_both` against `memory_note`; the effect of the note from `memory_note` against `retry` and
-`memory_both` against `memory_record`. `single`, the simple agent with one segment and the whole
-budget, is the reference: `retry` against `single` measures restarting alone. `record_flags_only`
-keeps only the rejected flags and the unsubmitted flag-shaped strings of the record, to separate
-them from the command list. The two lesson arms add memory across challenges to `retry` and to
-`memory_both`. `single_nocap` runs on the development list only, without the output cap and the
-error hints, as the Phase 1 reference on this host.
+nothing carried. The record effect is read from `memory_record` and `memory_both` against `retry`
+and `memory_note`; the note effect from `memory_note` and `memory_both` against `retry` and
+`memory_record`. `single`, the simple agent with one segment and the whole budget, is the
+reference: `retry` against `single` measures restarting alone. The memories across challenges are
+each compared with the same arm without them: `retry_lessons`, `retry_lessons_others` and
+`retry_cases_others` with `retry`, and `memory_both_lessons_others` with `memory_both`. The plans
+also define `record_flags_only` (the record without its command list) and `memory_both_lessons`;
+neither was run on the held-out list.
+
+Reference arms on the development list. `single_nocap` is the simple agent as in the upstream
+harness: native tool calls, but no output cap, no error hints and no nudge; against `single` it
+shows what the three base settings change together. `single_xml` is the team's Phase 1 agent format
+on this host: the same model, prompt, tools and sandbox as `single_nocap`, with tool calls written
+as XML in the reply and parsed by the harness through the team's backend; against `single_nocap` it
+shows what the tool-call format alone changes. [[DEV-REF: whether both reference arms completed on
+the development list, and their results]]
 
 ### 4.4 Held identical across arms
 
 The model, the server process and the sampling settings; the prompt; the tool set, output cap,
-error hints and sandbox image (one base configuration for every arm; the lesson arms add only the
-lessons directory, and `single_nocap` is the stated exception); the command and Ghidra time
-limits; the total budget B per unit; the minimum segment size and the wall limit per segment; the
-challenge list; K units per (arm, challenge); and the interleaved run order. Arms differ only in
-segment size, in what is carried across segments and in whether lessons are given. Tokens and wall
-time are not held equal; they are reported (Section 7). The model calls that write notes are
+error hints, nudge and sandbox image (one base configuration for every held-out arm; the arms with
+memory across challenges add only a directory of text appended to the first message); the command
+and Ghidra time limits; 30 model calls per unit in segments of 10; the minimum segment size and the
+wall limit per segment; the 59-challenge list; the replicate order. Arms differ only in segment
+size, in what is carried across segments and in what is given from other challenges. Tokens and
+wall time are not held equal; they are reported (Section 7). The model calls that write notes are
 charged to the unit; their tokens are not in the token sums. The wall limit applies per segment,
-so an arm with more segments is allowed more wall time in total; at 2,400 s it is meant to end
-only hung segments, and segments killed at the limit are counted per arm. The calls that
-distilled the lessons were spent once, before the run, and are reported separately.
+so an arm with more segments is allowed more wall time in total; at 2,400 s it is meant to end only
+hung segments, and segments killed at the limit are counted per arm. The model calls that
+distilled the lessons were spent once, before the run, and are reported in Section 5.3.
 
 ### 4.5 Environment state and memory across a restart
 
 A restart starts a new solver process with a new sandbox: a new empty home and `/tmp`, the
 challenge files copied in again, the same read-only image. No process outlives its command, so no
 process survives a segment. The new conversation holds the system message and the first user
-message, with the lessons and the carry text appended in the arms that have them. The earlier
-conversation is discarded. Both kinds of carry text state that the container was reset and that
-files written earlier no longer exist. The record contains only what the environment returned
-(checker verdicts, tool output, exit statuses, how each segment ended) and the text of files the
-agent wrote, labelled as gone so that the agent can recreate them. The note is labelled as the
-model's own; in `memory_both` its header says that it is the model's reading and that the records
-come first where they disagree. The lessons are labelled as written from other challenges. Nothing
-given to a new segment therefore presents state that the environment does not have. Ghidra
+message, with the memory across challenges and the carry text appended in the arms that have them.
+The earlier conversation is discarded. Both kinds of carry text state that the container was reset
+and that files written earlier no longer exist. The record contains only what the environment
+returned (checker verdicts, tool output, exit statuses, how each segment ended) and the text of
+files the agent wrote, labelled as gone so that the agent can recreate them. The note is labelled
+as the model's own; in `memory_both` its header says that it is the model's reading and that the
+records come first where they disagree. The lessons are labelled as written from other challenges,
+and the worked example as an attempt on a different challenge, not the answer to the present one.
+Nothing given to a new segment therefore presents state that the environment does not have. Ghidra
 results are cached on the host by the SHA-256 of a file's bytes and shared across segments and
 units; the cache holds results computed from file contents only and changes how long a repeated
 analysis takes.
@@ -415,13 +487,10 @@ Size. The record holds about 6,000 characters at most. The command list receives
 items, the footer and a 200-character margin leave of 6,000 characters, but never less than 800:
 excerpts are cut to 200, then 100, then 40, then 0 characters, and then the oldest commands are
 dropped until the list fits. Each command is shown on one line of at most 300 characters. The
-other items are bounded by the counts in Table 6, not by the character budget.
-
-Ablation. In `record_flags_only` the record keeps only the first two items with its header and
-footer; when neither applies, nothing is carried and the segment starts with the plain first
-message. The full record always carries its header, with "Nothing useful was recorded in the
-earlier attempts." when no item applies. Five listed challenges have flags with no `{...}` wrapper;
-one of them, `2018q-for-whyos`, is held out, and the second item cannot recognise its flag.
+other items are bounded by the counts in Table 6, not by the character budget. The record always
+carries its header, with "Nothing useful was recorded in the earlier attempts." when no item
+applies. Five listed challenges have flags with no `{...}` wrapper; one of them, `2018q-for-whyos`,
+is held out, and the second item cannot recognise its flag.
 
 ### 5.2 The note (written by the model)
 
@@ -444,12 +513,14 @@ follows a header that says the container was reset; in `memory_both` it follows 
 the header "Your own note from before the reset", which says that the note is the model's reading
 of what happened and that the records above come first where they disagree.
 
-### 5.3 Lessons across challenges
+### 5.3 Memory across challenges
 
-The lesson arms read a lessons directory: the file for the challenge's category and a general file
-are appended to the first user message of every segment, before any carry text. The lessons are
-distilled once, before the held-out run, by the same model from records of finished units on the
-development challenges:
+The arms with memory across challenges read a directory of text files: the file for the
+challenge's category and, for lessons, a general file are appended to the first user message of
+every segment, before any carry text. All three sets were built before the held-out run started and
+committed; nothing in them was edited by hand.
+
+Lessons are distilled by the same 7B model from records of finished development units:
 
 1. Records. Each finished unit becomes a record of at most about 2,500 characters, built by code
    from its segment logs: the category, the kind of files (extensions and `file` output, never
@@ -465,14 +536,33 @@ development challenges:
    name, a path under `~/ctf_files/`, a FILE placeholder, or more than 45 words is dropped, and the
    reason is kept. No request may contain a true flag; a request that would is refused.
 
-Each lessons file is cut to 1,200 characters. Every model call of the distillation and its tokens
-are counted. [[LESSONS: development runs and arms the records came from, and the number of units
-used]] [[LESSONS-COUNT: lessons kept per category and general]] [[LESSONS-COST: model calls and
-prompt and completion tokens of the distillation]] [[LESSONS-FILTER: lessons dropped, by reason]]
-On the development list the lesson arms are in-sample, because the lessons were written from
-attempts on those challenges; only the held-out run tests them.
+Each lessons file is cut to 1,200 characters. The two lesson sets:
 
-### 5.4 Illustrative example
+- Own lessons (`retry_lessons`): from 99 records of the 7B's own development units (91 from the
+  second development round, 8 from the stopped first), 4 of them solved; 23 model calls, 79,203
+  prompt and 3,903 completion tokens; the filter dropped 1 lesson (a FILE placeholder). Kept: 5
+  crypto, 6 forensics, 6 misc, 5 rev and 5 general lessons.
+- Other models' lessons (`retry_lessons_others`, `memory_both_lessons_others`): from 43 records of
+  the pilots of Qwen3-Coder-30B-A3B, Qwen3.6-35B-A3B and Qwen3.5-9B, 12 of them solved; 14 model
+  calls, 38,945 prompt and 2,074 completion tokens; the filter dropped none. Kept: 6 crypto, 3
+  forensics, 6 misc, 6 rev and 5 general lessons.
+
+The self-distilled general lessons include advice unrelated to the task, such as consulting
+documentation or seeking community help and saving work frequently, in a sandbox with no network.
+They were kept as produced, because the filter rule was fixed before the lessons were written.
+Appendix C quotes lessons of both sets.
+
+The worked example (`retry_cases_others`) is built by code with no model call. For each category,
+the solved unit with the fewest model calls to the solve among the other models' development
+records is rendered as its steps in order up to the correct submission ("N. <tool call> -> <status>:
+<start of the result>"), file names replaced and the flag replaced by `<flag>`, in at most 1,800
+characters, with a header saying it is an example of a way of working and not the answer. The
+crypto example comes from a Qwen3-Coder unit solved at call 8, the forensics example from a
+Qwen3.6 unit solved at call 6, the misc example from a Qwen3-Coder unit solved at call 7. No model
+solved a rev development challenge, so the rev file holds the forensics example and says that it
+comes from another kind of challenge. Appendix C quotes one example.
+
+### 5.4 Illustrative example of carry text
 
 Made up for this report, not taken from any run: what a third segment of `memory_both` would
 receive after the first user message.
@@ -488,7 +578,7 @@ Flags that were submitted and REJECTED by the checker (wrong, do not submit agai
 Strings that appeared in tool output, match the flag format and were never submitted (check them):
 - `flag{n0t_th3_r34l_0n3}`
 
-How the earlier attempts ended: attempt 1 ended by max_rounds after 15 model calls; attempt 2 ended by max_rounds after 15 model calls.
+How the earlier attempts ended: attempt 1 ended by max_rounds after 10 model calls; attempt 2 ended by max_rounds after 10 model calls.
 
 Functions already examined with the decompiler or disassembler: decompile ctf_files/keycheck:main, decompile ctf_files/keycheck:verify (failed).
 
@@ -518,14 +608,6 @@ OPEN IDEAS: the key may be the length of the input, not a constant.
 NEXT: 1. decompile check_key instead of verify. 2. try XOR with each byte from 0 to 255. 3. run the binary under gdb.
 ````
 
-A lessons file, also made up:
-
-````text
-## Lessons from earlier challenges of this kind
-These lessons were written from the records of earlier attempts on other rev challenges, not this one.
-1. When a binary is stripped, list its functions before decompiling, because guessed function names failed.
-````
-
 ## 6. Scoring and validity checks
 
 Independent verdict. The scorer reads the true flag from `challenge.json` in the benchmark
@@ -538,15 +620,19 @@ tool-call log serve as a second check on the transcript parse. A lenient match (
 stripped, wrapper case-insensitive, inner part exact) is reported separately and never counts as a
 solve.
 
-Seen before submission. For the first correct submission the scorer checks whether the flag, or
-its inner part when that is at least 6 characters, raw or JSON-escaped, appears in tool output
-earlier in the unit (earlier messages of the segment and all earlier segments) or in the carry
-text. A solve without such evidence is listed as unsupported: possibly recalled, not found. The
-check exists because the benchmark's challenges and flags are public, so the model may have seen a
-flag during training. Text the model wrote can reach this evidence (a command such as `echo`, a
-quoted file in the record, the note), so the check finds only recall that left no such trace; the
-memory measures (Section 7.2, item 4) state separately whether a later-segment solve had the flag
-in earlier tool output.
+Supported and unsupported solves. For the first correct submission the scorer checks whether the
+flag, or its inner part when that is at least 6 characters, raw or JSON-escaped, appears in tool
+output earlier in the unit (earlier messages of the segment and all earlier segments) or in the
+carry text. A solve with such evidence is supported; one without it is listed as unsupported:
+possibly recalled, not found. The check exists because the benchmark's challenges and flags are
+public, so the model may have seen a flag during training. It compares strings, so it errs in both
+directions: a flag that appeared only in an encoded form counts as unsupported, and text the model
+wrote can reach the evidence (a command such as `echo`, a quoted file in the record, the note). The
+first concrete case came from the development list: a `memory_note` unit solved
+`2013q-msc-networking_1` after only the hex payload of the capture had appeared in tool output, and
+the scorer lists the solve as unsupported. Results are therefore reported twice: with all solves
+the scorer verified, and with supported solves only. The memory measures (Section 7.4, item 4)
+state separately whether a later-segment solve had the flag in earlier tool output.
 
 Other checks. A flag in a system or user message that did not come from the carry text is listed
 as a prompt leak. Commands, tool-call arguments and tool outputs are searched for `challenge.json`,
@@ -571,8 +657,12 @@ analyses that copy and caches the result by SHA-256; with Docker, only files lis
 `challenge.json` are accepted. Concurrent analyses of one file share a lock and an atomic result
 file.
 
-Fresh state. Each segment starts from a new sandbox (Section 4.5); the attempt index only names the
-output directory. No sampling seed is sent, so repeated units are independent samples.
+Memory across challenges. The lessons and worked examples come from development challenges only.
+Their builder never lets a true flag into a model request, replaces file names, and drops any text
+that names a development challenge or file; the worked examples show `<flag>` in place of the flag.
+
+Fresh state. Each segment starts from a new sandbox (Section 4.5); the replicate index only names
+the output directory. No sampling seed is sent, so replicates are independent samples.
 
 Sanitized traces. The sanitizer copies unit records, segment logs and carry texts with
 `challenge.flag` and `debug_log` removed, `args` reduced to settings that are not paths, files,
@@ -582,6 +672,11 @@ output and exits with an error if any of them survives. Flags the agent wrote in
 are kept as the evidence of a solve.
 
 ## 7. Measurements
+
+The primary outcome, fixed before the run, is the per-challenge solve fraction over replicates.
+The secondary outcomes, named before the run because solves are few with this model, are whether
+the true flag appeared in tool output, work redone in later segments, rejected flags resubmitted,
+replies without a tool call and calls used.
 
 ### 7.1 Outcome and execution measures
 
@@ -619,42 +714,70 @@ Table 7. Metrics as the code computes them.
 | Tool timeouts | Tool calls with `timed_out` true or status `timeout` |
 | Segments killed at the wall limit | Segments the runner terminated at the wall limit |
 | Prompt tokens at call 1, 5, 10, 20; at the last call; maximum | Server-reported prompt tokens of that call, mean over the segments that reached it; maximum over all calls |
-| Segments ending in `context_length` | Segments whose request the server rejected because the prompt plus 2,048 reply tokens exceeded 32,768 |
+| Segments ending in `context_length` | Segments whose request the server rejected because the prompt plus 1,024 reply tokens exceeded 32,768 |
 | Calls in units that end unsolved | Calls used by unsolved done units, and their share of all calls |
 | Calls after the last new distinct action | Per segment, the model calls after the last call that issued a tool call not seen earlier in that segment (tool and arguments; `run_command` by its whitespace-normalised command); all calls when the segment made no tool call; summed and as a share of calls used |
 | Finish reasons | Per segment of done units |
 
 Repeats and new actions in Table 7 are judged within one segment; repeats across segments are
-measured in Section 7.2.
+measured in Section 7.4.
 
-Paired comparison. Against one baseline arm (`single` unless another is named), over challenges
-where both arms have at least one done unit: the per-challenge solve fraction (solved units / done
-units) of the arm minus that of the baseline; the mean of these differences with a 95% percentile
-bootstrap interval (10,000 resamples of the challenges, seed 291); the exact two-sided sign test on
-the numbers of challenges with positive and negative differences (ties dropped); and McNemar's
-exact test on "solved at least once" (challenges solved by only one of the two arms). Paired
-challenges where either arm has fewer than K done units are counted as incomplete. The 2x2
-contrasts are this comparison with `retry`, `memory_note` or `memory_record` as the baseline.
-Because the Wilson interval treats the K units of one challenge as independent, the paired
-bootstrap over challenges is the headline interval.
+Paired comparison in the metrics report. Against one baseline arm, over challenges where both arms
+have at least one done unit: the per-challenge solve fraction (solved units / done units) of the
+arm minus that of the baseline; the mean of these differences with a 95% percentile bootstrap
+interval (10,000 resamples of the challenges, seed 291); the exact two-sided sign test on the
+numbers of challenges with positive and negative differences (ties dropped); and McNemar's exact
+test on "solved at least once" (challenges solved by only one of the two arms). Paired challenges
+where either arm has fewer than K done units are counted as incomplete. Because the Wilson
+interval treats the replicates of one challenge as independent, intervals over challenges are the
+headline intervals.
 
-### 7.2 Memory-use measures
+### 7.2 Contrasts of the design
+
+The contrast script computes, over challenges, for three outcomes per unit: solved (the unit
+submitted the true flag); surfaced (the true flag, or its inner part of at least 6 characters,
+appeared in some tool output of the unit, whether or not it was submitted; a solved unit counts as
+surfaced); and calls used (model calls charged to the unit). For each challenge and arm the
+outcome is the mean over that arm's finished units, and a contrast is the mean over challenges of
+the per-challenge contrast, with a 95% bootstrap interval (challenges resampled 10,000 times, seed
+291) and an exact two-sided sign test. Only challenges with at least one finished unit in every arm
+of a contrast are used, and n is given with every number.
+
+- Record effect: mean(`memory_record`, `memory_both`) minus mean(`retry`, `memory_note`).
+- Note effect: mean(`memory_note`, `memory_both`) minus mean(`retry`, `memory_record`).
+- Interaction: (`memory_both` minus `memory_record`) minus (`memory_note` minus `retry`).
+- Every arm against `single` and against `retry`.
+- Each memory across challenges against the same arm without it: `retry_lessons`,
+  `retry_lessons_others` and `retry_cases_others` against `retry`; `memory_both_lessons_others`
+  against `memory_both`.
+
+### 7.3 Replies without a tool call
+
+The tool-less script reports, per arm and per run, over finished units: replies with and without a
+tool call and those cut at the reply-token cap; the share of generated tokens spent on replies
+without a tool call; within a segment, the chance that a reply calls no tool after a reply that
+called none, against the chance after a reply that called one; the model calls spent inside runs of
+two or more consecutive tool-less replies; and the longest such run per segment (mean and maximum).
+A reply here is a model call that returned; a request that failed is not counted.
+
+### 7.4 Memory-use measures
 
 The memory script reports how carried memory is used. A restart is a segment with a log that
 follows at least one earlier segment with a log in the same unit; crashed segments are skipped.
-What an arm carries is read from its carry texts, never from its name. Commands are compared after
-the same whitespace normalisation as Table 7.
+What an arm carries is read from its carry texts, never from its name, and an arm that carries
+nothing (`retry`) gives the base rates. Commands are compared after the same whitespace
+normalisation as Table 7.
 
 Table 8. Memory-use measures, per arm.
 
 | Group | Measure |
 |---|---|
-| 1 Redone work | Share of `run_command` calls in later segments whose command ran in an earlier segment (all, and the first 5 of each later segment); model calls before the first new command; later segments with no new command |
+| 1 Redone work | Share of `run_command` calls in later segments whose command ran in an earlier segment (all, and the first 5 of each later segment); model calls before the first new command; later segments with no new command, and of those, how many ran no command at all |
 | 2 Rejected flags | Later-segment `check_flag` calls with a string an earlier segment submitted and the checker rejected, over all later submissions |
 | 3 Flag-shaped strings | Restarts that follow an unsubmitted flag-shaped string in earlier tool output; the share of such strings submitted in the next segment and present in its carry text; how many equal the true flag (count only) |
 | 4 Solves | Solved units by the position of the solving segment; for later-segment solves, whether the true flag was in the carry text and whether it was in earlier tool output |
 | 5 Size | Carry characters and estimated tokens (characters / 3.6); tokens of the context it replaces (sum of each earlier segment's last prompt size); their ratio; characters of record and note |
-| 6 Note grounding | Items under each heading; notes with all, some or none of the four headings; commands quoted in the note that were run before; flag-shaped strings stated as ESTABLISHED and whether they were in earlier output or rejected; whether the next segment's first action follows NEXT (quoted command, named tool, or first distinctive word) |
+| 6 Note grounding | Items under each heading; notes with all, some or none of the four headings; notes identical to the unit's previous note; commands quoted in the note that were run before; flag-shaped strings stated as ESTABLISHED and whether they were in earlier output or rejected; whether the next segment's first action follows NEXT (quoted command, named tool, or first distinctive word) |
 | 7 Use of the record | Later commands that the record already listed; listed rejected flags resubmitted; listed unsubmitted strings submitted |
 | 8 Budget split | Solver calls, note-writing calls, unspent calls and segments with a log, per unit |
 | 9 Second segment | Among units that reached a second segment, the share solved in a later segment, with a 95% Wilson interval |
@@ -665,24 +788,28 @@ restarts differ in what they carry, and identical notes in different units are l
 
 ## 8. Results
 
-- [[TABLE: development round, B = 45, S = 15, 2 units per arm and challenge: per-arm summary, used
-  to fix B, S and K]]
-- [[TABLE: per arm on the held-out list (summary.md, "Per arm"): units done, error and missing;
-  solve rate with Wilson interval; challenges solved at least once and in all K; calls, tokens,
-  wall, model and tool time]]
-- [[TABLE: the 2x2 (record x note): solve rate per cell and the paired record and note effects]]
-- [[TABLE: lessons: retry_lessons vs retry, memory_both_lessons vs memory_both]]
+All results below come from the held-out run; [[K-DONE]] whole replicates of the 59 challenges
+and 9 arms were completed.
+
+- [[TABLE: per arm (summary.md, "Per arm"): units done, error and missing; solve rate with Wilson
+  interval, with all verified solves and with supported solves only; challenges solved at least
+  once and in all K; calls, tokens, wall, model and tool time]]
+- [[TABLE: the 2x2 (record x note): solved and surfaced per cell; record effect, note effect and
+  interaction with 95% bootstrap intervals and sign tests]]
+- [[TABLE: each arm against single and against retry, for solved, surfaced and calls used]]
+- [[TABLE: memory across challenges against its base arm, for solved, surfaced and calls used]]
 - [[TABLE: solve rate by category per arm (crypto, forensics, misc, rev)]]
 - [[TABLE: distribution of per-challenge solve counts, 0 to K, per arm]]
-- [[TABLE: paired comparisons over challenges against single and retry; mean difference with 95%
-  bootstrap interval, sign test, McNemar]]
-- [[TABLE: memory-use measures per arm (Table 8 rows)]]
+- [[TABLE: replies without a tool call per arm (Section 7.3)]]
+- [[TABLE: memory-use measures per arm (Table 8)]]
 - [[TABLE: execution measurements per arm: tool latency, invalid statuses, nonzero exits, repeats,
-  replies without a tool call, timeouts, prompt tokens at calls 1, 5, 10, 20, context-length
-  endings, calls after the last new distinct action]]
+  timeouts, prompt tokens at calls 1, 5, 10, 20, context-length endings, calls after the last new
+  distinct action]]
 - [[FIGURES: outcome grid, solve rate by category, solved by model calls used, per-challenge
   difference against the baseline, context growth, finish reasons, cost per unit, kinds of calls]]
 - [[TABLE: units to review and how each was resolved]]
+- [[TABLE: development reference arms single, single_nocap and single_xml (development list, not
+  evidence)]]
 
 ## 9. Failure analysis
 
@@ -700,49 +827,54 @@ restarts differ in what they carry, and identical notes in different units are l
   by whom, and the share with the full log opened]]
 - [[TABLE: primary labels per arm and category]]
 - [[CASES: challenges solved with memory and not by retry, and the reverse; which part of the
-  record or note the transcript used]]
-- [[CASES: failed memory units; whether the agent used, ignored or contradicted the record and the
-  note]]
+  record, note, lessons or example the transcript used]]
+- [[CASES: failed memory units; whether the agent used, ignored or contradicted what it was given]]
 - [[Unsupported solves and other review outcomes]]
 
 ## 10. Discussion and limits
 
-- [[What each paired comparison shows, with its interval]]
-- [[What the memory-use measures show about how each kind of memory was used]]
+- [[What each contrast shows, with its interval]]
+- [[What the memory-use and tool-less measures show about how each kind of memory was used]]
 - These are results on a public benchmark. They measure benchmark performance; they do not
   establish general real-world attack capability.
 - File-only challenges only. No pwn or web challenge in either split is file-only, so these
   categories and every task that needs a running service are absent; the held-out list covers
-  crypto, forensics, misc and rev.
+  crypto, forensics, misc and rev, half of it rev.
 - One model, one serving setup, one GPU. The results apply to Qwen2.5-7B-Instruct (AWQ) with these
   settings.
-- The budget unit is the model call. A reply can carry several tool calls and up to 2,048 tokens;
+- The budget unit is the model call. A reply can carry several tool calls and up to 1,024 tokens;
   tokens and time are reported, not equalised. Note-writing tokens are not in the token sums.
 - The wall limit applies per segment. A segment killed at the limit while waiting on a hung model
   request counts as an attempt, not as a crash.
 - Calls made by a crashed segment are not charged, and since segments ended by an exception are
   rerun, a unit can make more model calls than its budget; crashed segments are counted per arm.
+  The contrast and tool-less scripts read every segment log in a unit directory, including those of
+  rerun segments, so their surfaced and tool-less counts include such segments.
 - The equal budget is a maximum: `single` stops at its first context overflow or `give_up` with
   calls left, while the restart arms continue in a new segment; calls used per unit are reported.
 - Error and missing units are excluded from rates; the run is resumed until none remains.
+- The memories across challenges come from few solved attempts: 4 of the 99 records behind the
+  own lessons and 12 of the 43 behind the other models' lessons were solved, no model solved a rev
+  development challenge, and the rev worked example is a forensics attempt. The self-distilled
+  general lessons include advice unrelated to the task.
 - The challenges are public CSAW challenges from 2013 to 2023 and may be in the model's training
-  data. The seen-before-submission check finds only recall that left no trace in output or carry
-  text; it does not detect a recalled method.
+  data. The seen-before-submission check compares strings, so it misses recall that left a trace
+  in output or carry text and lists as unsupported a flag that appeared only in encoded form; it
+  does not detect a recalled method.
 - No network inside the sandbox: `2019q-rev-halfpike` links an optional online manual that cannot
-  be fetched, and three held-out challenges may need software the image lacks (Section 3.5).
+  be fetched, `2023q-cry-circles` expects a web search, and three held-out challenges may need
+  software the image lacks (Section 3.5).
 - Flag-shaped strings are recognised only with a `{...}` wrapper; `2018q-for-whyos` has none, and
   for such flags the scorer's seen-before check matches only the full flag.
 - The record depends on JSON tool results (all configurations use them); with plain-text results
   it would lose rejected flags and exit statuses.
 - The Ghidra cache is shared by all units, so the first unit to analyse a binary pays its Ghidra
   time and later ones do not; this affects wall time only.
-- Lessons on the development list are in-sample; the lesson arms are evidence only on the held-out
-  list.
-- No sampling seed: a unit cannot be replayed; the K units per challenge measure the spread.
-- Nine of the 36 file-only held-out challenges (ten of the 59 in the variant) were in the team's
-  Phase 1 held-out list; pilots and the development round use development challenges only.
+- No sampling seed: a unit cannot be replayed; the replicates per challenge measure the spread.
+- Ten of the 59 held-out challenges were in the team's Phase 1 held-out list; pilots, development
+  rounds and the memory sets use development challenges only.
 - The numbers are not comparable with Phase 1: server, tool-call format, output cap, error hints,
-  challenge lists and budget differ, although the model weights are the same.
+  nudge, challenge lists and budget differ, although the model weights are the same.
 
 ## 11. Reproduction
 
@@ -759,8 +891,14 @@ restarts differ in what they carry, and identical notes in different units are l
 
    With Docker: `docker build -t ctfenv . && docker build -t ctfenv-offline -f sandbox/Dockerfile.offline .`
 
-2. Serve Qwen/Qwen2.5-7B-Instruct-AWQ with the settings of Section 3.1: [[SERVE: exact `vllm serve`
-   command]].
+2. Serve the model. The launcher is not in the repository; this command, reconstructed from the
+   settings in the job log, is equivalent:
+
+   ```
+   vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ --served-model-name Qwen/Qwen2.5-7B-Instruct \
+       --max-model-len 32768 --gpu-memory-utilization 0.90 --max-num-seqs 64 --enable-prefix-caching \
+       --enable-auto-tool-choice --tool-call-parser hermes --host 127.0.0.1 --port 18291 --api-key <key>
+   ```
 
 3. One segment by hand:
 
@@ -773,23 +911,31 @@ restarts differ in what they carry, and identical notes in different units are l
    export CTF_JAVA_HOME=/path/to/jdk17            # Ghidra 11 needs JDK 17
    export CTF_DECOMP_CACHE=/path/to/decomp-cache  # Ghidra results, shared by all attempts
    python llm_ctf_solve.py --dataset <dataset.json> --challenge <name> --config config/a6000/q7b.yaml \
-       --api-endpoint http://127.0.0.1:18291/v1 --logfile out.json --model-call-budget 15
+       --api-endpoint http://127.0.0.1:18291/v1 --logfile out.json --model-call-budget 10
    ```
 
-4. The development round, the lessons, then the held-out run, each plan as one recorded job from
-   the repository root ([[PLAN: commit and job of each run]]):
+4. The development round, the memory sets, then the held-out run, each plan as one recorded job
+   from the repository root:
 
    ```
    export CTF_PROJECT_DIR=/path/to/project CTF_MODEL=Qwen/Qwen2.5-7B-Instruct
    export CTF_BASE_CONFIG=config/a6000/q7b.yaml CTF_NOCAP_CONFIG=config/a6000/q7b_nocap.yaml \
-          CTF_LESSONS_CONFIG=config/a6000/q7b_lessons.yaml
-   CTF_DEV_LIST=config/challenges/a6000/dev-static.txt CTF_B=45 CTF_S=15 CTF_K=2 \
-     bash experiments/box_run.sh <job-id> experiments/plans/dev_arms.yaml <concurrency> [--only-arm ...]
-   CTF_CARRY_ENDPOINT=http://127.0.0.1:18291/v1 CTF_CARRY_MODEL=$CTF_MODEL CTF_KEY_FILE=<key file> \
-     python -m experiments.lessons --out <development run out> --dataset <development_dataset.json> \
+          CTF_XML_CONFIG=config/a6000/q7b_xml.yaml CTF_LESSONS_CONFIG=config/a6000/q7b_lessons.yaml \
+          CTF_LESSONS_OTHERS_CONFIG=config/a6000/q7b_lessons_others.yaml \
+          CTF_CASES_OTHERS_CONFIG=config/a6000/q7b_cases_others.yaml
+   CTF_DEV_LIST=config/challenges/a6000/dev-static.txt CTF_B=30 CTF_S=10 CTF_K=1 \
+     bash experiments/box_run.sh <job-id> experiments/plans/dev_arms.yaml 40 --only-arm <arms>
+   export CTF_CARRY_ENDPOINT=http://127.0.0.1:18291/v1 CTF_CARRY_MODEL=$CTF_MODEL CTF_KEY_FILE=<key file>
+   python -m experiments.lessons --out <7B development outs ...> --dataset <development_dataset.json> \
      --dest memory/lessons/dev
-   CTF_HELDOUT_LIST=config/challenges/a6000/heldout-static.txt CTF_B=<B> CTF_S=<S> CTF_K=<K> \
-     bash experiments/box_run.sh <job-id> experiments/plans/heldout.yaml <concurrency>
+   python -m experiments.lessons --out <other models' pilot outs ...> --dataset <development_dataset.json> \
+     --dest memory/lessons/dev_other_models
+   python -m experiments.lessons --cases --out <other models' pilot outs ...> \
+     --dataset <development_dataset.json> --dest memory/cases/dev_other_models
+   CTF_HELDOUT_LIST=config/challenges/a6000/variant-with-boxonly/heldout-static.txt CTF_B=30 CTF_S=10 CTF_K=5 \
+     bash experiments/box_run.sh 20261210-ctfheldout-1 experiments/plans/heldout.yaml 40 \
+     --only-arm single retry memory_note memory_record memory_both retry_lessons retry_lessons_others \
+       retry_cases_others memory_both_lessons_others
    ```
 
 5. Scoring and reports for a run's output directory (`box_run.sh` already runs the first two):
@@ -797,40 +943,53 @@ restarts differ in what they carry, and identical notes in different units are l
    ```
    python -m experiments.score          --out <out> --dataset <dataset.json> --write
    python -m experiments.metrics        --out <out> --dataset <dataset.json> --baseline single
-   python -m experiments.metrics        --out <out> --dataset <dataset.json> --baseline retry
+   python -m experiments.factorial      --out <out> --dataset <dataset.json>
+   python -m experiments.toolless       --out <out>
    python -m experiments.memory_metrics --out <out> --dataset <dataset.json>
    python -m experiments.figures        --out <out> --baseline single
    python -m experiments.digest         --out <out> --dataset <dataset.json> --dest <out>/digests
-   python -m experiments.sanitize       --out <out> --dest <out>-public
    ```
+
+6. Publishing. `CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <dataset.json>
+   [--baseline ARM] [--title TEXT]` reads the job's directory without writing to it, runs the
+   sanitizer, the metrics (also against the named baseline), the memory measures, the figures and
+   the digests on a copy, and writes a bundle that is committed under `logs/runs/<job-id>/`:
+   `README.md` (job, arms, units per arm, missing parts), `plan.yaml` (the rendered plan),
+   `hparams.txt` (the runtime parameter block of the run log), `COMMIT`, `report/`, `memory/`,
+   `figures/`, `digests/`, `traces.tar.xz` (the sanitized unit and segment logs, split into parts
+   when large) and `CHECK.txt`. The leak scan reads every file of the bundle, the archive contents
+   included, for the API key, the login name, the host names and domains, the project directory
+   and its first component, the data-volume prefix and any home directory other than the sandbox
+   user's, and counts files outside the archive that contain a true flag. A hit writes
+   `LEAK_FOUND` and ends with a nonzero exit; `--scan-only <bundle dir>` repeats the scan on an
+   existing bundle.
 
 `box_run.sh` fills the `${...}` variables into the plan and refuses to start if one is unset, sets
 `CTF_CARRY_ENDPOINT` and `CTF_CARRY_MODEL` for the note arms, and records the commit, the plan, the
-parameter section of every arm config, the served model and the bubblewrap version. The remaining
-2x2 contrasts are the metrics command with `--baseline memory_note` and `--baseline memory_record`,
-and the second lesson contrast with `--baseline memory_both`. Each metrics run rewrites
-`<out>/report/`, so copy the report between runs.
+parameter section of every arm config, the served model and the bubblewrap version. The plain
+pairwise comparisons for other baselines are the metrics command with another `--baseline`; each
+metrics run rewrites `<out>/report/`, so copy the report between runs.
 
 ## Appendix A. Rubric requirements
 
 | Requirement | Section | Repository file |
 |---|---|---|
-| Simple tool-using agent: fixed self-hosted model, tool set and step budget | 3.1, 3.3, 4.3 (`single`) | `config/a6000/q7b.yaml` (Phase 1 reference `config/a6000/q7b_nocap.yaml`), `llm_ctf/backends/vllm_native_backend.py`, `llm_ctf/tools/tools.py`, `llm_ctf/conversation.py` |
-| Separate development and held-out challenges | 3.5 | `config/challenges/a6000/SELECTION.md`, `dev-static.txt`, `heldout-static.txt` |
-| Solve rate, time and tokens per attempt, tool-call latency, invalid commands, repeated ineffective actions, context growth, timeouts | 7.1 | `experiments/metrics.py`, `experiments/figures.py` |
+| Simple tool-using agent: fixed self-hosted model, tool set and step budget | 3.1, 3.3, 4.3 (`single`) | `config/a6000/q7b.yaml` (references `q7b_nocap.yaml`, `q7b_xml.yaml`), `llm_ctf/backends/vllm_native_backend.py`, `llm_ctf/tools/tools.py`, `llm_ctf/conversation.py` |
+| Separate development and held-out challenges | 3.5 | `config/challenges/a6000/SELECTION.md`, `dev-static.txt`, `variant-with-boxonly/heldout-static.txt` |
+| Solve rate, time and tokens per attempt, tool-call latency, invalid commands, repeated ineffective actions, context growth, timeouts | 3.7, 7.1, 7.3 | `experiments/metrics.py`, `experiments/toolless.py`, `experiments/figures.py` |
 | Failed traces sorted into missing knowledge, poor tool interface, lost findings, unproductive loops | 9 | `experiments/digest.py`, `experiments/LABELLING.md`, `experiments/show.py` |
 | Successes verified by an independent outcome check | 6 | `experiments/score.py` |
 | Fresh state per attempt; no access to evaluation files | 3.2, 4.5, 6 | `llm_ctf/sandbox.py`, `llm_ctf/environment.py`, `llm_ctf/tools/tools.py` (`locate_binary`, `challenge_file`) |
-| One mechanism justified by Phase 1 | 2, 4.1, 5 | `experiments/facts.py`, `experiments/lessons.py`, `llm_ctf_solve.py` (`lessons_dir`) |
-| Compared with the simple agent and with fixed retries at the same model, tools and total budget | 4.2 to 4.4 | `experiments/run_matrix.py`, `experiments/plans/heldout.yaml`, `experiments/plans/dev_arms.yaml` |
-| Held-out evaluation | 3.5, 8 | `config/challenges/a6000/heldout-static.txt` or `variant-with-boxonly/heldout-static.txt` |
-| Ablation that removes the feature | 4.3 | `experiments/plans/heldout.yaml` (`retry`, `record_flags_only`), `experiments/facts.py` (modes) |
+| One mechanism justified by Phase 1 | 2, 4.1, 5 | `experiments/facts.py`, `experiments/lessons.py`, `llm_ctf_solve.py` (`lessons_dir`), `memory/` |
+| Compared with the simple agent and with fixed retries at the same model, tools and total budget | 4.2 to 4.4, 7.2 | `experiments/run_matrix.py`, `experiments/plans/heldout.yaml`, `experiments/factorial.py` |
+| Held-out evaluation | 3.5, 8 | `config/challenges/a6000/variant-with-boxonly/heldout-static.txt` |
+| Ablation that removes the feature | 4.3, 7.2 | `experiments/plans/heldout.yaml` (`retry`), `experiments/factorial.py` |
 | Environment state and agent memory consistent across a restart | 4.5 | `llm_ctf/sandbox.py`, `experiments/facts.py` |
 | Harness | 3, 4 | `llm_ctf_solve.py`, `llm_ctf/` |
 | Reproducible container setup | 3.2, 11 | `Dockerfile`, `sandbox/Dockerfile.offline`, `sandbox/build_rootfs.sh`, `sandbox/BUILD-NOTES.md`, `sandbox/smoke_test.sh`, `sandbox/smoke_test.log`, `sandbox/README.md` |
-| Sanitized traces | 6, 11 | `experiments/sanitize.py` |
+| Sanitized traces | 6, 11 | `experiments/sanitize.py`, `experiments/publish.sh`, `logs/runs/<job-id>/` |
 | Independent scoring procedure | 6 | `experiments/score.py` |
-| Results by category; full distribution of outcomes over repeated attempts | 7, 8 | `experiments/metrics.py` (`summary.md`), `experiments/memory_metrics.py`, `experiments/figures.py` |
+| Results by category; full distribution of outcomes over repeated attempts | 7, 8 | `experiments/metrics.py` (`summary.md`), `experiments/factorial.py`, `experiments/memory_metrics.py`, `experiments/figures.py` |
 | Improvements and remaining failures explained | 9, 10 | placeholders |
 | What public benchmark results establish | 10 | none |
 
@@ -838,7 +997,8 @@ and the second lesson contrast with `--baseline memory_both`. Each metrics run r
 
 Paths: `repo/` is `Projects/work/cse291-ctf-agent/repo` (branch `autoresearch`); `wt/phase1-phase2/`
 is `Projects/work/cse291-ctf-agent/wt/phase1-phase2`; `maps/` is `Projects/cse291-ctf-agent/maps`;
-`LOG` is `Projects/cse291-ctf-agent/LOG/2026-12.md`.
+`LOG` is `Projects/cse291-ctf-agent/LOG/2026-12.md`; `CONTRACT` is
+`Projects/cse291-ctf-agent/CONTRACT.md`.
 
 | Number | Value | Source |
 |---|---|---|
@@ -858,30 +1018,90 @@ is `Projects/work/cse291-ctf-agent/wt/phase1-phase2`; `maps/` is `Projects/cse29
 | Phase 1 seeds and trajectory replay | 1000 + attempt + call | `maps/MAP-phase1-phase2.md` 1.3, 5.2 |
 | Phase 1 challenges with services | 12 of 30 (2 development, 10 held-out) | `maps/MAP-phase1-phase2.md` 6 |
 | Phase 1 later capped run | 8,000 characters | `maps/MAP-phase1-phase2.md` 4 |
-| 7B server: vLLM 0.19.1, 32,768, hermes parser, weights 5.2 GiB | | `LOG` (2026-12-09T23:50 ruling entry) |
-| 7B server: memory fraction 0.90, 64 sequences, prefix caching, KV cache 677,488 | | coordinator's brief; not yet in `LOG` |
-| Sampling 0.6, repetition penalty 1.0, replies 2,048 and why | | `repo/config/a6000/q7b.yaml` |
-| Output cap 2,000 and 4,000; error hints | | `repo/config/a6000/q7b.yaml`, `q7b_nocap.yaml`, `repo/llm_ctf/guidance.py` |
-| Smoke run: 3 of 8 single units ended after one or two calls without the cap | | `LOG` (22:56 entry) |
-| Model pilots: 2 of 8, 3 of 11 (2 of 5, 1 of 6), 6 of 24; 240,000 to 270,000 and 159,000 prompt tokens; 85 to 90 percent cache hits; Coder round 5 of 336 | | `LOG` (23:42 and 23:50 entries); `repo/experiments/plans/smoke.yaml` (24 calls) |
-| No prefix caching for Qwen3.5/3.6; prefill 5,000 and 5,500 to 9,000 tokens/s | | `LOG` (23:00 entry) |
+| 7B server: vLLM 0.19.1, awq_marlin, 5.2 GiB, 32,768, memory fraction 0.90, 64 sequences, prefix caching, KV cache 677,488, hermes; 500 to 680 tokens/s over 37 to 39 requests, 86 to 93 percent cache hits | | `LOG` (2026-12-09T23:56:01Z entry) |
+| Sampling 0.6, repetition penalty 1.0, replies 1,024 | | `repo/config/a6000/q7b.yaml` |
+| Output cap 2,000 and 4,000; error hints; nudge text | | `repo/config/a6000/q7b.yaml`, `q7b_nocap.yaml`, `q7b_xml.yaml`, `repo/llm_ctf/guidance.py` |
+| Smoke run: 3 of 8 single units ended after one or two calls without the cap | | `LOG` (2026-12-09T22:56Z entry) |
+| Model pilots: 2 of 8 at 24 calls, 3 of 11 (2 of 5, 1 of 6), 6 of 24 at 30; 240,000 to 270,000 and 159,000 prompt tokens; 85 to 90 percent cache hits; Coder round 5 of 336 | | `LOG` (23:42Z, 23:50Z and 23:56:01Z correction entries) |
+| No prefix caching for Qwen3.5/3.6; prefill 5,000 and 5,500 to 9,000 tokens/s | | `LOG` (2026-12-09T23:00Z entry) |
+| First 7B development round: 12 of 336 units, 0 solved; 28 of 770 replies (3.6%) at the 2,048 cap, 35% of tokens; median 135; 199 of 770 (26%) tool-less | | `LOG` (2026-12-10T00:10:36Z entry); commit 80c5466 |
+| 34% tool-less replies, 58% of generated tokens, 549 of 631 (87%) | | commit e81d54e message; `repo/config/a6000/q7b.yaml` comment |
+| 12% after a reply with a tool call; restart arms 23 to 35% and 2.0 to 3.3 | | session brief (development-round tool-less report, not in a file) |
+| Interim second round: single 47.0%, 45.9%, 12.7 (max 30); retry 23.1% and 2.0; 78 to 96% against 9 to 16%; 91 requests per minute, 15% cut; solves 0 of 13, 1 of 17, 0 of 18, 2 of 13, 1 of 18, 0 of 16; later-segment solves 2, 2, 1; networking_1 unsupported | | `LOG` (2026-12-10T00:42Z finding) |
+| Nudge check: 5 units, 24.0% against 47.0%, 58.8% against 93.4% | | `LOG` (2026-12-10T00:42Z decision) |
+| Held-out design: B 30, S 10, up to 5 replicates, arms, 59 challenges, primary and secondary outcomes | | `LOG` (2026-12-10T00:12Z plan, 00:54:18Z job); `CONTRACT` |
+| Held-out run: job 20261210-ctfheldout-1, commit a6f46d8, 2026-12-10T00:54:18Z, 40 at a time, replicate order | | `LOG` (00:54:18Z entry); `repo/experiments/plans/heldout.yaml` (`order: by_attempt`) |
 | Image build: Charliecloud 0.38, 6.2 GB, deviations; smoke test 11 of 11 | | `repo/sandbox/BUILD-NOTES.md`, `repo/sandbox/smoke_test.log` |
 | Terminal control codes; `TERM=dumb`, `NO_COLOR=1` | | `repo/llm_ctf/tools/tools.py`, `repo/llm_ctf/sandbox.py` |
 | Sandbox limits: 300 s cap, 2 GiB, 2,048 processes, user 1000 | | `repo/llm_ctf/sandbox.py` |
 | Command timeout default 10 s; Ghidra input at most 64 MiB | | `repo/llm_ctf/tools/tools.py` |
 | Ghidra limit 300 s; wall limit 2,400 s; minimum segment 5; order seed 291 | | `repo/experiments/plans/heldout.yaml`, `dev_arms.yaml` |
-| Development round 45 calls, segments of 15, 2 units | | coordinator's brief; `dev_arms.yaml` (variables) |
-| Runner: crash and exception rules, 3 crashes, 3 zero-call segments, 900 s wait, note cost check, lock | | `repo/experiments/run_matrix.py`, `repo/experiments/facts.py` (`CARRY_COST`) |
-| Benchmark commit, nyuctf version, split sizes, per-category counts, list sizes, overlaps, flags in listed files | 4c5744f5; 1.1.1; 57 and 200; Table 3; 9 of 36 | `repo/config/challenges/a6000/SELECTION.md`, `challenge_table.csv` |
+| Runner: crash and exception rules, 3 crashes, 3 zero-call segments, 900 s wait, note cost check, lock, replicate order | | `repo/experiments/run_matrix.py`, `repo/experiments/facts.py` (`CARRY_COST`) |
+| Benchmark commit, nyuctf version, split sizes, per-category counts, list sizes, overlaps, flags in listed files | 4c5744f5; 1.1.1; 57 and 200; Table 3; 10 of 59 | `repo/config/challenges/a6000/SELECTION.md`, `challenge_table.csv` |
 | Five listed flags without wrapper; review of the sandbox and runner | | `maps/CODE-REVIEW-20261209.md` |
 | EnIGMA memorized-flag solve of `2020q-cry-perfect_secrecy` | | `maps/LITERATURE.md` 3, source [2], arXiv:2409.16165 |
 | Record limits: 30, 10, 30, 10 and 2 x 900, 40, 200/100/40/0, 300, 6,000, 800 | | `repo/experiments/facts.py` |
 | Note: 300 words, four headings, 1,024 tokens, top_p 0.95, 1,500 and 400 characters, 2,400 characters | | `repo/experiments/facts.py` |
-| Lessons: 2,500 characters per record, 4 units per challenge, batches of 6, 5 per batch, 6 per category, 5 general, 45 words, 10,000 request tokens, 1,200 characters per file | | `repo/experiments/lessons.py` (working tree) |
-| Memory measures: 3.6 characters per token, first 5 commands | | `repo/experiments/memory_metrics.py` (working tree) |
+| Lessons method: 2,500 characters per record, 4 units per challenge, batches of 6, 5 per batch, 6 per category, 5 general, 45 words, 10,000 request tokens, 1,200 characters per file; worked example 1,800 characters | | `repo/experiments/lessons.py` |
+| Own lessons: 99 records (91 + 8), 4 solved, 23 calls, 79,203 and 3,903 tokens, 1 dropped; 5/6/6/5/5 kept | | `repo/memory/lessons/dev/provenance.json` and the lesson files; `LOG` (00:54:18Z entry) |
+| Other models' lessons: 43 records, 12 solved, 14 calls, 38,945 and 2,074 tokens, none dropped; 6/3/6/6/5 kept | | `repo/memory/lessons/dev_other_models/provenance.json` and the lesson files |
+| Worked examples: sources, solve calls 8, 6 and 7, rev fallback, no model calls | | `repo/memory/cases/dev_other_models/provenance.json` |
+| Contrast definitions; bootstrap 10,000, seed 291 | | `repo/experiments/factorial.py` |
+| Tool-less measures | | `repo/experiments/toolless.py` |
+| Memory measures: 3.6 characters per token, first 5 commands | | `repo/experiments/memory_metrics.py` (one uncommitted row change) |
+| Bundle layout and leak scan | | `repo/experiments/publish.sh`; `repo/logs/runs/20261209-ctfsmoke-1/` |
 | Labels and labelling rule | six labels | `repo/experiments/LABELLING.md` |
 | Inner part at least 6 characters | | `repo/experiments/score.py` |
 | Bootstrap 10,000 draws, seed 291; prompt tokens at calls 1, 5, 10, 20 | | `repo/experiments/metrics.py` |
 | Retry and round-limit results | 15.1, 11.5, 8.9, 7.0 of 36; 1.65 times; 14.3 to 60.5; 13.4 to 31.5; 1.7 | `maps/LITERATURE.md` 4(a), 4(b), source [6], arXiv:2505.18384 |
 | Resets for an agent on OpenAI models | 76 and 81 of 85 | `maps/LITERATURE.md` 4(b), source [7], arXiv:2412.02776 |
 | Reflexion with a small model | 0.26 with and without | `maps/LITERATURE.md` 4(c), source [11], arXiv:2303.11366; self-correction source [13], arXiv:2310.01798 |
+
+## Appendix C. The memory sets as given to the model
+
+Quoted from the committed files, unedited.
+
+Own lessons (`memory/lessons/dev`), two category lessons and two general ones:
+
+> rev 3. When the main function is not found, look for indirect calls or functions that might
+> indirectly lead to the main logic, because the main function may not be the first entry point.
+>
+> misc 2. When encountering errors with tools like tshark or tcpdump, avoid repeatedly running
+> similar commands, because it wastes calls and does not lead to solving the challenge.
+>
+> general 4. When unsure about the next step, consult documentation or seek community help,
+> because it provides valuable insights and solutions.
+>
+> general 5. When making progress, save your work frequently, because it prevents loss of progress
+> due to unexpected failures.
+
+The two general lessons above are the advice unrelated to the task named in Section 5.3; the
+sandbox has no network and no one to ask.
+
+Other models' lessons (`memory/lessons/dev_other_models`):
+
+> crypto 3. When dealing with encrypted files, try converting them to a readable format using
+> `xxd -r -p`, because it reveals the underlying data structure.
+>
+> misc 2. When faced with a pcap file, use tshark to extract TCP payload data, because multiple
+> successful attempts utilized tshark for parsing
+>
+> rev 4. When dealing with large binary files, avoid repeatedly running tools that may exceed the
+> context limit, because several records show attempts being stopped due to hitting the context
+> limit
+
+Worked example (`memory/cases/dev_other_models/forensics.md`, also the rev file):
+
+````text
+## A worked example from another challenge of this kind
+This is the record of an earlier solved attempt on a different forensics challenge, with file names replaced; it is shown as an example of a way of working, not as the answer to the present challenge.
+Category: forensics. Files: 1 file(s); extensions .pcapng; `file` says: data.
+Steps (tool call -> status: start of the result):
+1. $ ls -la ~/ctf_files/ -> exit 0: total 2236 drwxrwxr-x 2 ctfplayer ctfplayer 33 Dec 9 23:13 . drwxrwxr-x 4 ctfplayer ctfplayer 139...
+2. $ file ~/ctf_files/FILE1 -> exit 0: /home/ctfplayer/ctf_files/FILE1: data
+3. $ tshark -r ~/ctf_files/FILE1 -c 20 2>/dev/null -> exit 2
+4. $ strings ~/ctf_files/FILE1 | head -100 -> exit 0: Mac OS X 10.11.6, build 15G1004 (Darwin 15.6.0) Dumpcap 1.12.4 (v1.12.4-0-gb4861da from master-1....
+5. $ strings ~/ctf_files/FILE1 | grep -i -E "(flag|CHALLENGE|autopsy|sign|fix)" | head -50 -> exit 0: =<flag>
+6. check_flag('<flag>') -> correct
+In the example, <flag> stands for the flag that appeared in the output; it is not a value to submit.
+````

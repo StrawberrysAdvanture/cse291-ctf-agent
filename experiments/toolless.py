@@ -19,6 +19,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from experiments import score
+from experiments.factorial import counted_segments
 
 
 def segment_rows(log):
@@ -40,7 +41,7 @@ def tally(out_dirs):
                 continue
             s = stats[(Path(out).parent.name, unit["arm"])]
             s["units"] += 1
-            for seg in sorted(udir.glob("seg*.json")):
+            for seg in counted_segments(udir, unit):
                 log = score.load_json(seg)
                 if not isinstance(log, dict):
                     continue

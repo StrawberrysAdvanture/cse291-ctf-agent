@@ -43,13 +43,22 @@ ACROSS = [("retry_lessons", "retry"), ("retry_lessons_others", "retry"), ("retry
           ("memory_both_lessons", "memory_both"), ("memory_both_lessons_others", "memory_both")]
 
 
+def counted_segments(udir: Path, unit: dict):
+    """Logs of the segments that count: a segment that crashed or ended by an exception was
+    rerun by the runner and is not part of the attempt."""
+    listed = unit.get("segments")
+    if not isinstance(listed, list):
+        return sorted(udir.glob("seg*.json"))
+    return [udir / s["logfile"] for s in listed if isinstance(s, dict) and not s.get("crashed") and s.get("logfile")]
+
+
 def unit_outcomes(udir: Path, flag: str) -> dict | None:
     unit = score.load_json(udir / "unit.json")
     if not isinstance(unit, dict) or unit.get("status") != "done":
         return None
     seen = score.flag_matcher(flag)
     solved = surfaced = False
-    for seg in sorted(udir.glob("seg*.json")):
+    for seg in counted_segments(udir, unit):
         log = score.load_json(seg)
         if not isinstance(log, dict):
             continue
