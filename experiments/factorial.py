@@ -41,7 +41,11 @@ BOOT_SEED = 291
 OUTCOMES = ("solved", "surfaced", "calls_used")
 FACTORIAL = ("retry", "memory_note", "memory_record", "memory_both")
 ACROSS = [("retry_lessons", "retry"), ("retry_lessons_others", "retry"), ("retry_cases_others", "retry"),
-          ("memory_both_lessons", "memory_both"), ("memory_both_lessons_others", "memory_both")]
+          ("memory_both_lessons", "memory_both"), ("memory_both_lessons_others", "memory_both"),
+          # second held-out comparison (experiments/plans/heldout_second.yaml): the pooled record
+          # with and without what failed, and the team's in-conversation memory against its
+          # own no-memory reference
+          ("retry_pool_history", "retry_pool"), ("single_team_memory", "single_team_harness")]
 
 
 def counted_segments(udir: Path, unit: dict):
