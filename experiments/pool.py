@@ -41,7 +41,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from experiments import facts, score
+from experiments import facts, sanitize, score
 
 HOME = "/home/ctfplayer"
 LOOKAHEAD = 4               # tool calls after a failure in which a working form is looked for
@@ -89,6 +89,17 @@ _CTF_PATH = re.compile(r"(?:~|\$HOME|%s)/ctf_files/([^\s'\"|;&<>()`]+)" % re.esc
 _LONG = re.compile(r"[A-Fa-f0-9]{16,}|[A-Za-z0-9+=_\-]{28,}|\d{9,}")
 _SKIP_WORDS = ("sudo", "nice", "time", "timeout", "env", "exec", "command")
 _ALIASES = {"r2": "radare2", "python": "python3", "python2": "python3"}
+# Written in place of a line that showed a flag in hex or base64 form (drop_encoded).
+ENCODED_MARK = "(a line was removed here: it showed a flag in an encoded form)"
+# The second pass of drop_encoded removes every line holding such a run: 16 or more characters of
+# hex digits with the separators of score.HEX_SEP, or of base64 characters.
+_ENCODED_RUN = re.compile(r"[0-9A-Fa-f](?:[0-9A-Fa-f:,]|\s|\\x|0x){14,}[0-9A-Fa-f]|[A-Za-z0-9+/=_-]{16,}")
+_LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+")    # kept in front of ENCODED_MARK
+_HEX_SEP_ONE = re.compile(r"\s|[:,]|\\x|0x", re.I)                 # one separator of score.HEX_SEP
+# The sanitizer's generic /home/<name> rule (this replacement and this check label) is not applied
+# to pooled texts: such paths come from the challenges' files or from commands run with a wrong
+# home directory, not from this machine, and the history variant shows failed commands as they were.
+_HOME_SUB, _HOME_CHECK = "<HOME>", "/home path"
 
 
 class PoolError(Exception):
@@ -619,10 +630,104 @@ def _hide(text, prefixes):
     return text
 
 
-def _check_clean(text, flags, where):
+def without_host_details(text):
+    """The text with this machine's user name, paths and host names replaced by the rules of the
+    bundle sanitizer (sanitize.SUBS, read at each call, without the /home rule), and the number
+    of lines that changed."""
+    cleaned = text
+    for rx, rep in sanitize.SUBS:
+        if rep != _HOME_SUB:
+            cleaned = rx.sub(rep, cleaned)
+    if cleaned == text:
+        return text, 0
+    return cleaned, sum(a != b for a, b in zip(text.split("\n"), cleaned.split("\n")))
+
+
+def encoded_finder(flags):
+    """A function (text, among=None) -> {flag: [challenges]} for the flags of the dataset that
+    appear in text in hex or base64 form; among: look only for these flags.
+
+    flags: challenge -> flag. The two forms are those of score.flag_form_matcher, made from its
+    own parts. That function reports a plain-text match first and looks no further, so a flag
+    also present as plain text would hide its encoded forms; here only the encoded forms are
+    looked for. Each distinct flag is prepared once.
+
+    The hex test of score is run only where it can match: a hex form of a target, with its
+    separators taken out and its digits lowercased, is the target's hex written out, so the
+    text with every separator taken out and lowercased then holds that string."""
+    tests = {}
+    for chal, flag in sorted(flags.items()):
+        if isinstance(flag, str) and flag.strip():
+            if flag not in tests:
+                targets = [p.encode("utf-8") for p in score._flag_parts(flag) if p]
+                tests[flag] = ([], targets, [(t.hex(), score._hex_pattern(t)) for t in targets])
+            tests[flag][0].append(chal)
+    every = [t for _, targets, _ in tests.values() for t in targets]
+
+    def find(text, among=None):
+        chosen = tests if among is None else among
+        if not text or not chosen:
+            return {}
+        # one base64 pass for all the flags looked for; almost always False
+        b64 = score._base64_holds(text, every if among is None else [t for f in among for t in tests[f][1]])
+        digits = _HEX_SEP_ONE.sub("", text).lower()
+        hits = {}
+        for flag in chosen:
+            chals, targets, hexes = tests[flag]
+            if any(h in digits and r.search(text) for h, r in hexes) or (b64 and score._base64_holds(text, targets)):
+                hits[flag] = chals
+        return hits
+    return find
+
+
+def drop_encoded(text, find, where):
+    """The text with every line that shows a flag of the dataset in hex or base64 form replaced
+    by ENCODED_MARK, and the number of lines replaced. A text without such a form is returned
+    as it is.
+
+    find: the function of encoded_finder(). A form can run across a line break, where no single
+    line shows it; if the text still holds one after the lines that do are replaced, every line
+    with a run of 16 or more hex or base64 characters is replaced too. PoolError, naming the
+    file and not the flag, if a form is left after that."""
+    hits = find(text)
+    if not hits:
+        return text, 0
+    lines = text.split("\n")
+    replaced = set()
+
+    def replace(test):
+        for i, line in enumerate(lines):
+            if i not in replaced and test(line):
+                item = _LIST_ITEM.match(line)           # a list item stays a list item
+                lines[i] = (item.group(0) if item else "") + ENCODED_MARK
+                replaced.add(i)
+
+    replace(lambda line: find(line, hits))
+    if find("\n".join(lines)):
+        replace(_ENCODED_RUN.search)
+        if find("\n".join(lines)):
+            raise PoolError(f"{where}: a flag of the dataset in hex or base64 form runs across lines "
+                            "that could not be removed")
+    return "\n".join(lines), len(replaced)
+
+
+def _check_clean(text, flags, where, find=None):
+    """PoolError naming the file if the text still holds a flag of the dataset, as plain text or
+    in hex or base64 form, or a detail of this machine (sanitize.CHECKS, read at each call,
+    without the /home check). The message names the challenge or the kind of detail, never the
+    text found nor the configured name, which the sanitizer's labels hold."""
     for chal, flag in flags.items():
         if flag and flag in text:
             raise PoolError(f"{where}: the text still holds the true flag of {chal}")
+    hits = (find or encoded_finder(flags))(text)
+    if hits:
+        chals = ", ".join(sorted(c for cs in hits.values() for c in cs))
+        raise PoolError(f"{where}: the text still holds the true flag of {chals} in hex or base64 form")
+    for label, rx in sanitize.CHECKS:
+        if label != _HOME_CHECK and rx.search(text):
+            kind = ("user name" if label == "user name" else "host name" if label.startswith("host ")
+                    else "machine path" if label.endswith(" path") else "machine detail")
+            raise PoolError(f"{where}: the text still holds a detail of this machine ({kind})")
 
 
 def build(scope, outs, dataset_path, dest, max_attempt=None, max_chars=None, forbid_list=None, hide_prefix=(),
@@ -662,8 +767,17 @@ def build(scope, outs, dataset_path, dest, max_attempt=None, max_chars=None, for
         detail["history"] = history
     else:
         raise PoolError(f"unknown scope {scope!r}")
-    for name, text in files.items():
-        _check_clean(text, flags, name)
+    find = encoded_finder(flags)
+    hosted, encoded = {}, {}
+    for name, text in list(files.items()):
+        text, n = without_host_details(text)
+        if n:
+            hosted[name] = n
+        text, n = drop_encoded(text, find, name)
+        if n:
+            encoded[name] = n
+        files[name] = text
+        _check_clean(text, flags, name, find)
         (dest / name).write_text(text.rstrip() + "\n", encoding="utf-8")
     by_source = Counter((u.source, u.arm) for u in units)
     provenance = {
@@ -674,6 +788,7 @@ def build(scope, outs, dataset_path, dest, max_attempt=None, max_chars=None, for
         "units_used": len(units), "challenges": len({u.challenge for u in units}), "skipped": skipped,
         "files": {name: {"chars": len(text), "sha256": hashlib.sha256((text.rstrip() + "\n").encode()).hexdigest()}
                   for name, text in sorted(files.items())},
+        "encoded_lines_removed": dict(sorted(encoded.items())), "host_details_replaced": dict(sorted(hosted.items())),
         **detail,
     }
     (dest / "provenance.json").write_text(json.dumps(provenance, indent=1) + "\n", encoding="utf-8")

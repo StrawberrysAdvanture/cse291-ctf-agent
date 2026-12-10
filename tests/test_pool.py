@@ -1,5 +1,7 @@
 """Tests for experiments/pool.py (memory pooled over many attempts) and the runner's carry mode "pool"."""
+import base64
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -8,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from experiments import pool, run_matrix  # noqa: E402
+from experiments import pool, run_matrix, sanitize, score  # noqa: E402
 from test_experiments import make_world, run, unit  # noqa: E402
 
 FLAG = "flag{p00led_m3m0ry_w0rks_7781}"
@@ -250,6 +252,161 @@ def test_challenge_text_respects_the_size_limit(held):
     dest = held["tmp"] / "small"
     pool.build("challenge", [held["out"]], held["ds"], dest, max_attempt=4, max_chars=700, history=True)
     assert all(len(f.read_text()) <= 701 for f in dest.glob("*.md"))
+
+
+# ----------------------------------------------------------------------------- flags in hex or base64, host details
+OTHER = "flag{t3st_only_not_a_real_one}"
+
+
+def xxd(s):
+    """s as xxd prints it: the offset, then the hex of two bytes to a group, the groups separated by spaces."""
+    h = s.encode().hex()
+    return "00000000: " + " ".join(h[i:i + 4] for i in range(0, len(h), 4))
+
+
+def b64(s):
+    return base64.b64encode(s.encode()).decode()
+
+
+def build_shown(tmp_path, command, shown):
+    """Two attempts at chal-e whose second call returned `shown`; chal-o, never attempted, has the flag
+    OTHER. Returns the provenance, the text of chal-e.md, the output directory and the dataset path."""
+    ds = make_bench(tmp_path, {"chal-e": ("forensics", ["dump.bin"]), "chal-o": ("forensics", ["x"])})
+    cj = tmp_path / "bench" / "test" / "chal-o" / "challenge.json"
+    cj.write_text(json.dumps({**json.loads(cj.read_text()), "flag": OTHER}))
+    out = tmp_path / "out"
+    for k in range(2):
+        write_unit(out, "retry", "chal-e", k, [[cmd("file ~/ctf_files/dump.bin", rc("dump.bin: data")),
+                                                 cmd(command, rc(shown))]], category="forensics")
+    p = pool.build("challenge", [out], ds, tmp_path / "pool")
+    return p, (tmp_path / "pool" / "chal-e.md").read_text(), out, ds
+
+
+def test_a_flag_shown_in_hex_is_removed_with_its_line(tmp_path):
+    shown = xxd(FLAG)
+    assert score.flag_form_matcher(FLAG)(shown) == "hex"                    # the scorer counts it as seen
+    p, text, _, _ = build_shown(tmp_path, "xxd ~/ctf_files/dump.bin | head -2", shown)
+    assert score.flag_form_matcher(FLAG)(text) is None
+    assert text.endswith(f"\n- {pool.ENCODED_MARK}\n") and "-> dump.bin: data\n" in text
+    assert p["encoded_lines_removed"] == {"chal-e.md": 1} and p["host_details_replaced"] == {}
+    assert p["files"]["chal-e.md"]["chars"] == len(text.rstrip())
+    assert json.loads((tmp_path / "pool" / "provenance.json").read_text())["encoded_lines_removed"] == {"chal-e.md": 1}
+
+
+def test_a_flag_shown_in_base64_is_removed_with_its_line(tmp_path):
+    shown = b64(FLAG)
+    assert score.flag_form_matcher(FLAG)(shown) == "base64"
+    p, text, _, _ = build_shown(tmp_path, "base64 ~/ctf_files/dump.bin", shown)
+    assert score.flag_form_matcher(FLAG)(text) is None
+    assert f"returned:\n- {pool.ENCODED_MARK}\n- `file ~/ctf_files/dump.bin`" in text
+    assert p["encoded_lines_removed"] == {"chal-e.md": 1}
+
+
+def test_an_encoded_flag_of_another_challenge_is_removed_too(tmp_path):
+    shown = b64(OTHER[5:-1])                                                  # the inner part is enough
+    assert score.flag_form_matcher(OTHER)(shown) == "base64" and score.flag_form_matcher(FLAG)(shown) is None
+    p, text, _, _ = build_shown(tmp_path, "strings ~/ctf_files/dump.bin | tail -1", shown)
+    assert score.flag_form_matcher(OTHER)(text) is None and "t3st_only" not in text
+    assert f"\n- {pool.ENCODED_MARK}\n" in text and p["encoded_lines_removed"] == {"chal-e.md": 1}
+
+
+def test_without_an_encoded_flag_the_text_is_the_rendered_text(tmp_path):
+    shown = xxd("only data bytes, no flag") + " " + b64("other bytes entirely, no flag either")
+    p, text, out, ds = build_shown(tmp_path, "xxd ~/ctf_files/dump.bin", shown)
+    assert pool.ENCODED_MARK not in text and f"-> {shown}" in text
+    assert p["encoded_lines_removed"] == {} and p["host_details_replaced"] == {}
+    units, _, flags = pool.load_units([out], ds)
+    rendered, _ = pool.render_challenge(units, 3200)
+    assert text == rendered.rstrip() + "\n"
+    assert pool.drop_encoded(rendered, pool.encoded_finder(flags), "chal-e.md") == (rendered, 0)
+
+
+def test_encoded_forms_are_the_scorers_and_a_plain_match_does_not_hide_them():
+    flags = {"chal-a": FLAG, "chal-b": OTHER, "chal-c": OTHER}
+    find = pool.encoded_finder(flags)
+    upper = "".join(f"\\x{b:02X}" for b in FLAG.encode())                     # every separator kind, either case
+    mixed = " 0X".join(f"{b:02X}" for b in OTHER[5:-1].encode()) + "\n:,"
+    cases = [(xxd(FLAG), ["chal-a"]), (b64(OTHER), ["chal-b", "chal-c"]), (b64(OTHER[5:-1]), ["chal-b", "chal-c"]),
+             (upper, ["chal-a"]), (f"data {mixed}", ["chal-b", "chal-c"]), (upper[:-8], []),     # inner part cut
+             ("0x1139 main", []), (b64("other bytes entirely"), []), ("", [])]
+    for text, chals in cases:
+        assert sorted(c for cs in find(text).values() for c in cs) == chals
+        assert sorted(c for c, f in flags.items() if score.flag_form_matcher(f)(text)) == chals   # the scorer agrees
+    both = f"inner {FLAG[5:-1]} and {xxd(FLAG)}"
+    assert score.flag_form_matcher(FLAG)(both) == "plain" and list(find(both).values()) == [["chal-a"]]
+
+
+def test_a_form_across_a_line_break_goes_by_the_coarse_pass_or_stops_the_build():
+    find = pool.encoded_finder({"chal-a": FLAG})
+    h = FLAG.encode().hex()
+    text = f"intro line\n- a {h[:30]}\n{h[30:]} b\nlast line"
+    assert find(text) and not any(find(line) for line in text.split("\n"))
+    clean, n = pool.drop_encoded(text, find, "chal-a.md")
+    assert (clean, n) == (f"intro line\n- {pool.ENCODED_MARK}\n{pool.ENCODED_MARK}\nlast line", 2)
+    assert score.flag_form_matcher(FLAG)(clean) is None
+    short = "x\n" + "\n".join(h[i:i + 4] for i in range(0, len(h), 4)) + "\ny"   # no line long enough
+    with pytest.raises(pool.PoolError, match="chal-a.md") as e:
+        pool.drop_encoded(short, find, "chal-a.md")
+    assert "p00led" not in str(e.value) and h[:8] not in str(e.value)
+
+
+def test_check_clean_refuses_an_encoded_flag_without_naming_it():
+    flags = {"chal-a": FLAG, "chal-b": OTHER}
+    pool._check_clean("- `xxd x` -> 00000000: 0011 2233", flags, "chal-a.md")
+    commas = ",".join(f"0x{b:02x}" for b in FLAG.encode())                  # as a C array prints it
+    for text, chal in ((f"- `xxd x` -> {xxd(OTHER)}", "chal-b"), (f"bytes {commas}", "chal-a")):
+        with pytest.raises(pool.PoolError, match=f"chal-a.md: .* {chal} in hex or base64 form") as e:
+            pool._check_clean(text, flags, "chal-a.md")
+        assert "t3st" not in str(e.value) and "p00led" not in str(e.value)
+
+
+@pytest.fixture()
+def machine(monkeypatch):
+    """The sanitizer's rules for an invented machine, of the shapes sanitize.py builds: mount root
+    /mnt/vault, user mallory, host gpu9, and the generic /home rule."""
+    home = r"/(?:home|Users)/(?!" + sanitize.SANDBOX_USER + r"\b)" + sanitize.SEG
+    monkeypatch.setattr(sanitize, "SUBS", [
+        (re.compile(r"/mnt/vault(?:/" + sanitize.SEG + ")?"), "<HOST_PATH>"),
+        (re.compile(home), "<HOME>"),
+        (re.compile("mallory"), "<USER>"),
+        (re.compile(r"[A-Za-z0-9_.-]*gpu9[A-Za-z0-9_.-]*", re.I), "<HOST>")])
+    monkeypatch.setattr(sanitize, "CHECKS", [
+        ("user name", re.compile("mallory")), ("/mnt/vault path", re.compile(r"/mnt/vault\b")),
+        ("/home path", re.compile(home)), ("host gpu9", re.compile("gpu9", re.I))])
+
+
+def test_this_machines_details_are_replaced_and_other_home_paths_kept(tmp_path, machine):
+    ds = make_bench(tmp_path, {"chal-h": ("misc", ["notes.txt"])})
+    out = tmp_path / "out"
+    for k in range(2):
+        write_unit(out, "retry", "chal-h", k, [[
+            cmd("file ~/ctf_files/notes.txt", rc("/home/ctfplayer/ctf_files/notes.txt: ASCII text")),
+            cmd("cat /home/alice/notes.txt", rc("reminder from /home/alice/notes.txt")),
+            cmd("ls /home/mallory/x", rc("/home/mallory/x")),
+            cmd("ls /mnt/vault/run/x", rc("/mnt/vault/run/x"))]], category="misc")
+    p = pool.build("challenge", [out], ds, tmp_path / "pool", history=True)
+    text = (tmp_path / "pool" / "chal-h.md").read_text()
+    assert "- `ls <HOST_PATH>/x` (2 attempts) -> <HOST_PATH>/x\n" in text and "vault" not in text
+    assert "- `ls /home/<USER>/x` (2 attempts) -> /home/<USER>/x\n" in text and "mallory" not in text
+    assert "- `cat /home/alice/notes.txt` (2 attempts) -> reminder from /home/alice/notes.txt\n" in text
+    assert "-> /home/ctfplayer/ctf_files/notes.txt: ASCII text" in text and "<HOME>" not in text
+    assert p["host_details_replaced"] == {"chal-h.md": 2} and p["encoded_lines_removed"] == {}
+
+
+def test_check_clean_names_the_kind_of_machine_detail_not_the_name(machine):
+    flags = {"chal-h": FLAG}
+    for text, kind, name in (("see /mnt/vault/run/x", "machine path", "vault"), ("by mallory", "user name", "mallory"),
+                             ("on node-gpu9.lab", "host name", "gpu9")):
+        with pytest.raises(pool.PoolError, match=rf"chal-h\.md: the text still holds a detail of this machine \({kind}\)$") as e:
+            pool._check_clean(text, flags, "chal-h.md")
+        assert name not in str(e.value)
+    pool._check_clean("see /home/alice/notes.txt and /home/ctfplayer/ctf_files/x", flags, "chal-h.md")
+
+
+def test_the_home_rule_left_out_is_found_in_sanitize():
+    """A rename in sanitize.py must fail here, not bring the /home rule back into pooled texts."""
+    assert sum(1 for _, rep in sanitize.SUBS if rep == pool._HOME_SUB) == 1
+    assert sum(1 for label, _ in sanitize.CHECKS if label == pool._HOME_CHECK) == 1
 
 
 # ----------------------------------------------------------------------------- runner: carry mode "pool"
