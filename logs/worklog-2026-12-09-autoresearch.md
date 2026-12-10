@@ -1053,3 +1053,42 @@ Open items and limits recorded in the log:
 - The Coder-model round and the first 7B round were stopped early and are not results.
 - vLLM has no prefix caching for the Qwen3.5/3.6 model class; this affected only the pilots on those models.
 - Only file-only challenges are used, because the sandbox starts no challenge services.
+
+## Second held-out comparison: 2026-12-10, job 20261210-ctfsecond-1
+
+A follow-up comparison: its design was fixed before any of its units ran but after results of the first held-out job had been read, and its two pool arms use that job's held-out attempts as their memory. Every number below covers the first 3 whole replicates (bundle `logs/runs/20261210-ctfsecond-1/`, `REPLICATES` 3); file names in parentheses are relative to that directory.
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261210-ctfsecond-1` (view of 3 whole replicates: `20261210-ctfsecond-1-r3`) | `73f8d2d` | Qwen2.5-7B-Instruct (AWQ) | 59 held-out | 30 calls; segments of 10, the two team arms one segment of 30 | retry, retry_pool, retry_pool_history, retry_skills, retry_team_notes, single_team_harness, single_team_memory | 177 done per arm, 0 error, 0 missing (README.md) | 50 solved units (figures/figures.md), all on 4 challenges; none of the six contrasts of the design can be told apart from zero | started 2026-12-10 10:11:47 UTC (hparams.txt); stopped 14:34:49 UTC because a fourth replicate could not be whole by 15:30 UTC (the stop record of the pipeline, not in the repository) |
+
+Per arm (report/summary.md; process outcomes from report/process.md, per 100 tool calls except replies without a tool call, per 100 model calls):
+
+| Arm | Solved / done | Solve rate [95% Wilson] | Challenges solved at least once | Failed tool calls | Unknown-tool calls | Repeats | Replies without a tool call |
+|---|---|---|---|---|---|---|---|
+| retry | 6 / 177 | 3.4% [1.6, 7.2] | 2 | 42.4 | 0.1 | 22.9 | 25.1 |
+| retry_pool | 11 / 177 | 6.2% [3.5, 10.8] | 4 | 41.8 | 1.1 | 25.9 | 33.2 |
+| retry_pool_history | 12 / 177 | 6.8% [3.9, 11.5] | 4 | 42.8 | 6.5 | 28.6 | 33.5 |
+| retry_skills | 6 / 177 | 3.4% [1.6, 7.2] | 2 | 40.8 | 8.0 | 15.8 | 33.3 |
+| retry_team_notes | 6 / 177 | 3.4% [1.6, 7.2] | 2 | 26.1 | 0.6 | 15.9 | 30.5 |
+| single_team_harness | 5 / 177 | 2.8% [1.2, 6.4] | 3 | 50.2 | 0.1 | 61.8 | 2.8 |
+| single_team_memory | 4 / 177 | 2.3% [0.9, 5.7] | 2 | 53.6 | 0.0 | 43.1 | 20.6 |
+
+The solved units are on 2023q-rev-baby_s_first, 2023q-rev-baby_s_third, 2023q-rev-rebug_1 and 2021q-for-lazy_leaks, the 4 challenges that some unit of the first job had solved; on the other 55 every arm solved 0 units (report/per_challenge.csv, report/process.unsolved-before.md).
+
+Contrasts named before the run, solve fraction in points (report/factorial.md; 95% bootstrap interval over 59 challenges, challenges higher / lower, sign test):
+
+| Contrast | Mean [95% interval] | Higher / lower | p |
+|---|---|---|---|
+| retry_pool - retry | +2.8 [-1.1, +8.5] | 2 / 1 | 1.000 |
+| retry_pool_history - retry | +3.4 [+0.0, +8.5] | 2 / 0 | 0.500 |
+| retry_skills - retry | +0.0 [+0.0, +0.0] | 0 / 0 | 1.000 |
+| retry_team_notes - retry | +0.0 [+0.0, +0.0] | 0 / 0 | 1.000 |
+| retry_pool_history - retry_pool | +0.6 [+0.0, +1.7] | 1 / 0 | 1.000 |
+| single_team_memory - single_team_harness | -0.6 [-2.3, +1.1] | 1 / 2 | 1.000 |
+
+On the 55 challenges that no source unit solved, all six contrasts are +0.00 [+0.00, +0.00] (report/process.unsolved-before.md). Every interval above includes zero, so no contrast can be told apart from zero.
+
+- Report: `logs/phase2-second-comparison.md`.
+- Bundle: `logs/runs/20261210-ctfsecond-1/` (with `READING.md`, and `report/imitation.md` and `report/imitation.csv` from `experiments/imitation.py`).
+- Memory sets: `memory/pool/heldout_first_run/` and `memory/pool/heldout_first_run_history/` (pooled records), `memory/skills/dev_all_models/` (mined notes), `memory/notes/team/` (the teammates' notes).
