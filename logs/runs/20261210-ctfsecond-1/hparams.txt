@@ -1,0 +1,157 @@
+RUNTIME_HPARAMS_BEGIN
+job=20261210-ctfsecond-1 started=2026-12-10T10:11:47Z concurrency=40 extra=
+commit=73f8d2ddbeaa9b3f86a833f70983f3846fc406bc dirty_files=0
+plan_source=experiments/plans/heldout_second.yaml plan_sha256=9fc89f1ea3233af5
+plan| # Second held-out comparison, designed after the first replicate of experiments/plans/heldout.yaml
+plan| # was read. Same model, server, sampling, tool set, sandbox, budget and challenge list. It asks
+plan| # three things the first comparison left open:
+plan| #   1. Does memory help once it is pooled over many earlier attempts instead of one attempt's
+plan| #      earlier segments, and does it matter whether it holds only what is known or also what failed?
+plan| #        retry                cold retries (the control, run again beside the new arms)
+plan| #        retry_pool           cold retries; every segment's first message holds the record pooled by
+plan| #                             code from the earlier attempts at the same challenge in the first
+plan| #                             held-out job: calls that returned output, with that output
+plan| #        retry_pool_history   the same record plus the forms that failed and the rejected flags
+plan| #   2. Does memory across challenges help more when code extracts it than when the model writes it
+plan| #      (retry_lessons of the first comparison) or a person writes it?
+plan| #        retry_skills         cold retries with notes mined by code from the development attempts:
+plan| #                             error kinds with the form that worked next, and working command forms
+plan| #        retry_team_notes     cold retries with the teammates' hand-written mistake notes
+plan| #   3. How do the teammates' in-conversation mechanisms do at the same budget on this list?
+plan| #        single_team_harness  one conversation, the team's tool-call format with its harness options
+plan| #        single_team_memory   the same with the team's in-conversation memory (M3)
+plan| # Memory sets: memory/skills/ and memory/notes/team/ in the repository; the two pooled records are
+plan| # built by experiments/pool.py from the first held-out job when it has ended, into the directories
+plan| # CTF_POOL_DIR and CTF_POOL_HISTORY_DIR, and committed with the results under memory/pool/.
+plan| # Launch with CTF_MODEL, CTF_HELDOUT_LIST, CTF_B, CTF_S, CTF_K, the two pool directories and the five
+plan| # config variables set.
+plan| dataset: ${CTF_PROJECT_DIR}/bench/NYU_CTF_Bench/test_dataset.json
+plan| challenges: ${CTF_HELDOUT_LIST}
+plan| attempts: ${CTF_K}
+plan| budget_calls: ${CTF_B}
+plan| segment_wall_s: 2400
+plan| min_segment_calls: 5
+plan| endpoint: http://127.0.0.1:18291/v1
+plan| key_file: ${CTF_PROJECT_DIR}/.vllm_key
+plan| solver: [${CTF_PROJECT_DIR}/tools/harness-env/bin/python, llm_ctf_solve.py]
+plan| order_seed: 291
+plan| order: by_attempt        # all of attempt 0 first, then attempt 1, ...: a stopped run holds whole replicates
+plan| env:
+plan|   CTF_MODEL: ${CTF_MODEL}            # served model name, set when the job is launched
+plan|   CTF_SANDBOX: bwrap
+plan|   CTF_ROOTFS: ${CTF_PROJECT_DIR}/sandbox/rootfs
+plan|   CTF_SANDBOX_HOMES: ${CTF_PROJECT_DIR}/runs/sandbox-homes
+plan|   CTF_BWRAP: ${CTF_PROJECT_DIR}/tools/bin/bwrap
+plan|   CTF_GHIDRA: ${CTF_PROJECT_DIR}/tools/ghidra_11.0.1_PUBLIC/support/analyzeHeadless
+plan|   CTF_JAVA_HOME: ${CTF_PROJECT_DIR}/tools/harness-env
+plan|   CTF_GHIDRA_USERHOME: ${CTF_PROJECT_DIR}/cache/ghidra-home
+plan|   CTF_DECOMP_CACHE: ${CTF_PROJECT_DIR}/cache/decomp
+plan|   CTF_MAX_CMD_TIMEOUT: "300"
+plan|   GHIDRA_TIMEOUT: "300"
+plan|   TMPDIR: ${CTF_PROJECT_DIR}/cache/tmp
+plan| arms:
+plan|   - {name: retry,               config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: retry_pool,          config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: pool, pool_dir: ${CTF_POOL_DIR}}
+plan|   - {name: retry_pool_history,  config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: pool, pool_dir: ${CTF_POOL_HISTORY_DIR}}
+plan|   - {name: retry_skills,        config: ${CTF_SKILLS_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: retry_team_notes,    config: ${CTF_TEAM_NOTES_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: single_team_harness, config: ${CTF_TEAM_HARNESS_CONFIG}, segment_calls: ${CTF_B}, max_segments: 1, carry: none}
+plan|   - {name: single_team_memory,  config: ${CTF_TEAM_MEMORY_CONFIG}, segment_calls: ${CTF_B}, max_segments: 1, carry: none}
+config=config/a6000/q7b_skills.yaml sha256=426045f16fcc0aea
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either. These
+config|   # were interim readings when the setting was chosen; the final numbers of that round are in
+config|   # logs/runs/20261210-ctfdevmem7b-2/report/toolless.md.
+config|   no_tool_nudge: true
+config|   lessons_dir: memory/skills/dev_all_models   # relative to the repository root
+config=config/a6000/q7b_team_harness.yaml sha256=73332de8e13355ef
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the vllm backend sends temperature 0.6, repetition penalty 1.0, 1,024 tokens
+config|   repeat_detection: skip_identical   # issue I1: run a repeated call once more; stop re-running it once its output was identical
+config|   no_tool_nudge: true                # issue I9: after a reply with no tool call, restate the format with an example
+config|   lenient_tool_calls: true           # issue I11: bare <invoke>, schema-style parameters, programs named as tools
+config|   stop_after_first_call: true        # issue I11: one tool call per reply (</invoke> is a stop sequence)
+config|   max_output_chars: 20000            # issue I12: per output, characters
+config|   max_output_tokens: 3000            # issue I12: per output, estimated tokens (llm_ctf/tokens.py)
+config|   max_reply_output_tokens: 6000      # issue I12: all outputs of one reply together, estimated tokens
+config=config/a6000/q7b_team_memory.yaml sha256=23ef29be94f78e34
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the vllm backend sends temperature 0.6, repetition penalty 1.0, 1,024 tokens
+config|   repeat_detection: skip_identical   # issue I1: run a repeated call once more; stop re-running it once its output was identical
+config|   no_tool_nudge: true                # issue I9: after a reply with no tool call, restate the format with an example
+config|   lenient_tool_calls: true           # issue I11: bare <invoke>, schema-style parameters, programs named as tools
+config|   stop_after_first_call: true        # issue I11: one tool call per reply (</invoke> is a stop sequence)
+config|   max_output_chars: 20000            # issue I12: per output, characters
+config|   max_output_tokens: 3000            # issue I12: per output, estimated tokens (llm_ctf/tokens.py)
+config|   max_reply_output_tokens: 6000      # issue I12: all outputs of one reply together, estimated tokens
+config=config/a6000/q7b_team_notes.yaml sha256=a49a39185fb90eb6
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either. These
+config|   # were interim readings when the setting was chosen; the final numbers of that round are in
+config|   # logs/runs/20261210-ctfdevmem7b-2/report/toolless.md.
+config|   no_tool_nudge: true
+config|   lessons_dir: memory/notes/team   # relative to the repository root
+config=config/a6000/q7b.yaml sha256=5c11051a0edd5293
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either. These
+config|   # were interim readings when the setting was chosen; the final numbers of that round are in
+config|   # logs/runs/20261210-ctfdevmem7b-2/report/toolless.md.
+config|   no_tool_nudge: true
+served_models="id":"Qwen/Qwen2.5-7B-Instruct"
+rootfs=ctfenv-offline bwrap=bubblewrap 0.13.1 carry_model=Qwen/Qwen2.5-7B-Instruct
+RUNTIME_HPARAMS_END
