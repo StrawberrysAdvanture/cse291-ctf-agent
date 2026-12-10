@@ -168,6 +168,48 @@ def test_guardrail_does_not_block_a_real_looking_flag(tmp_path):
     assert log["solved"] is True
 
 
+PUFFIN_FLAG = "csawctf{m4ybe_i_sh0u1dve_co113c73d_mor3_rock5_7o_impr355_her....}"
+
+
+def test_guardrail_lets_through_a_flag_seen_in_output():
+    # 2023q-pwn-puffin (held-out, control arm): the server printed the real flag, which ends in
+    # "....", and the placeholder check rejected the model's correct submission.
+    g = Guidance(guardrails=True)
+    assert PLACEHOLDER_FLAG.search(PUFFIN_FLAG)
+    assert g.before_call("check_flag", {"flag": PUFFIN_FLAG}, None, 1)["correct"] is False
+    g.after_call("run_command", {"command": "nc pwn.chal.csaw.io 31140"},
+                 {"stdout": "The penguins are watching: " + PUFFIN_FLAG + "\n", "returncode": 0})
+    assert g.before_call("check_flag", {"flag": PUFFIN_FLAG}, None, 2) is None
+    assert g.before_call("check_flag", {"flag": " " + PUFFIN_FLAG + "\n"}, None, 3) is None
+    # Other placeholders are still blocked, and a flag only in the model's own submission
+    # (check_flag results are not outputs) does not count as seen.
+    assert g.before_call("check_flag", {"flag": "csawctf{...}"}, None, 4)["correct"] is False
+    g.after_call("check_flag", {"flag": "flag{x...}"}, {"correct": False, "flag": "flag{x...}"})
+    assert g.before_call("check_flag", {"flag": "flag{x...}"}, None, 5)["correct"] is False
+
+
+def test_seen_flags_are_recorded_from_any_tool_and_any_field():
+    g = Guidance(guardrails=True)
+    g.after_call("python_run", {"code": "print(1)"}, {"stdout": "", "stderr": "key=flag{a$b}"})
+    g.after_call("decompile_function", {}, {"decompilation": 'puts("ctf{x...y}");'})
+    assert g.before_call("check_flag", {"flag": "flag{a$b}"}, None, 1) is None
+    assert g.before_call("check_flag", {"flag": "ctf{x...y}"}, None, 1) is None
+    # Without guardrails nothing is recorded or blocked.
+    off = Guidance()
+    off.after_call("run_command", {}, {"stdout": PUFFIN_FLAG})
+    assert off.seen_flags == set() and off.before_call("check_flag", {"flag": "$F"}, None, 1) is None
+
+
+def test_guardrail_checks_a_seen_flag_in_a_conversation(tmp_path, scripted):
+    client = SnapshotClient([tool_call_reply("nc pwn.chal.csaw.io 31140", "Connect."),
+                             invoke_reply("check_flag", {"flag": PUFFIN_FLAG})])
+    _, log = run(tmp_path, client, [ok("The penguins are watching: " + PUFFIN_FLAG)],
+                 Guidance(guardrails=True), rounds=1)
+    result = tool_messages(log)[1]
+    assert "hint" not in result or "placeholder" not in result["hint"]
+    assert log["guidance"]["blocked"] == []
+
+
 def test_guardrail_skips_install_of_installed_package(tmp_path, scripted):
     # outputs: the `pip show` check (exit 0 = installed); the install itself must not run.
     client = SnapshotClient([tool_call_reply("pip install pwntools", "Install it.")])

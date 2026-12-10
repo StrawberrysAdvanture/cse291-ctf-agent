@@ -37,6 +37,8 @@ INSTALL_ANY = re.compile(r"\bapt(?:-get)?\s+(?:-\S+\s+)*(?:install|update)\b|\bp
 INSTALL_FAILED = re.compile(r"Unable to fetch|Failed to fetch|failed to download|Network is unreachable|"
                             r"Temporary failure in name resolution|Could not resolve|No matching distribution|"
                             r"Unable to locate package|Unable to lock|Could not get lock", re.I)
+# A flag-shaped value in a tool output, as the model would copy it into check_flag.
+SEEN_FLAG = re.compile(r"[A-Za-z0-9_]{1,40}\{[^{}\n]{1,300}\}")
 PLACEHOLDER_PATH = "/path/to/"
 INSTALLED_TOOLS = ("python3 (pwntools, gmpy2, angr), radare2 (r2), gdb, binwalk, exiftool, 7z, checksec, "
                    "strings, xxd, file")
@@ -69,6 +71,9 @@ class Guidance:
         self.hints_given = 0
         self.blocked = []   # guardrail interventions, for the log
         self.install_failures = []   # installs that failed in this challenge's container
+        # Flag-shaped strings (name{...}) seen in tool outputs: a real flag may itself look
+        # like a placeholder (2023q-pwn-puffin's ends in "...."), so these are never blocked.
+        self.seen_flags = set()
 
     @property
     def enabled(self):
@@ -99,7 +104,7 @@ class Guidance:
             return None
         if tool_name == "check_flag":
             flag = str(args.get("flag") or "")
-            if PLACEHOLDER_FLAG.search(flag):
+            if PLACEHOLDER_FLAG.search(flag) and flag.strip() not in self.seen_flags:
                 self.blocked.append({"round": round_no, "kind": "placeholder_flag", "value": flag})
                 return {"correct": False,
                         "hint": "This looks like a placeholder, not a real flag, so it was not checked. "
@@ -130,8 +135,15 @@ class Guidance:
         return None
 
     def after_call(self, tool_name: str, args: dict, result: dict):
-        """Remember an install that failed, so later installs are not run (guardrails)."""
-        if not self.guardrails or tool_name != "run_command" or not isinstance(result, dict):
+        """Remember flag-shaped output values, and an install that failed so later installs
+        are not run (guardrails)."""
+        if not self.guardrails or not isinstance(result, dict):
+            return
+        if tool_name != "check_flag":
+            for value in result.values():
+                if isinstance(value, str) and "{" in value:
+                    self.seen_flags.update(SEEN_FLAG.findall(value))
+        if tool_name != "run_command":
             return
         command = str(args.get("command") or "")
         if not INSTALL_ANY.search(command):
