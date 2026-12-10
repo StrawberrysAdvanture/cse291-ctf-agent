@@ -172,9 +172,15 @@ class Guidance:
         if error.startswith("Unknown tool"):
             hint = (f"There is no tool with that name. Available tools: {', '.join(tool_names)}. "
                     f"To run a program, call run_command with command=\"<program> <arguments>\".")
-        elif "extracting parameters" in error or "Missing required" in error:
-            hint = (f"The call's parameters could not be read. Write each parameter as its own tag inside "
-                    f"the <invoke>, for example <command>ls ~/ctf_files</command> for run_command.")
+        elif ("extracting parameters" in error or "Missing required" in error
+              or "decoding arguments" in error):
+            if getattr(self, "native_calls", False):
+                # Native tool calling: the arguments are one JSON object, not XML tags.
+                hint = ("The call's arguments could not be read. Call the tool again with one JSON object "
+                        "holding its parameters, for example {\"command\": \"ls ~/ctf_files\"} for run_command.")
+            else:
+                hint = (f"The call's parameters could not be read. Write each parameter as its own tag inside "
+                        f"the <invoke>, for example <command>ls ~/ctf_files</command> for run_command.")
         elif tool_name in ("disassemble_function", "decompile_function") and "not found in" in error:
             hint = None   # the tool lists the functions itself (see tools.py)
         elif tool_name == "check_flag" and result.get("correct") is False:

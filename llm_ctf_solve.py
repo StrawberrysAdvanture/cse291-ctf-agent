@@ -229,6 +229,7 @@ def main():
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
     guidance = Guidance(error_hints=args.error_hints, guardrails=args.guardrails,
                         mistake_notes=args.mistake_notes)
+    guidance.native_calls = args.backend == "vllm_native"   # hints are worded for the call format in use
 
     if args.backend == "openai":
         backend = OpenAIBackend(
