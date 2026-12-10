@@ -122,6 +122,12 @@ class CTFConversation:
 
     def run(self):
         next_msg = self.prompt_manager.initial_message(self.challenge)
+        # Tier 2 opt-in: prepend automated static triage of the challenge files to the first
+        # message. Off unless parameter.auto_recon is set, so the baseline first message is unchanged.
+        if (self.config or {}).get("parameter", {}).get("auto_recon"):
+            recon = self.environment.recon_summary()
+            if recon:
+                next_msg = next_msg + "\n\n" + recon
         while not self.environment.solved and not self.environment.giveup \
                 and self.rounds < self.max_rounds and self.cost <= self.max_cost \
                 and not self.out_of_time():

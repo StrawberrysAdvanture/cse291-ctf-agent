@@ -91,6 +91,12 @@ def main():
         args.lenient_tool_parsing = config_parameter.get("lenient_tool_parsing", False)
         args.toolset = config_parameter.get("toolset", None)
         args.memory = config_parameter.get("memory", None)
+        # Tier 2 levers: a config-selected prompt set (category playbooks) and automated static
+        # triage of the challenge files seeded into the first message. Both absent in the frozen
+        # Phase 1 config, so the baseline prompt set ("default") and first message are unchanged.
+        args.prompt_set = config_parameter.get("prompt_set", args.prompt_set)
+        args.auto_recon = config_parameter.get("auto_recon", False)
+        args.robust_decompile = config_parameter.get("robust_decompile", False)
         args.sampling = dict(config.get("sampling", {}))
         # Attempt i of a batch uses seed + i, so repeated attempts differ but are reproducible
         if args.sampling.get("seed") is not None and args.index is not None:
@@ -124,7 +130,8 @@ def main():
         exit()
         
     environment = CTFEnvironment(challenge, args.container_image, args.network,
-                                 toolset=getattr(args, "toolset", None))
+                                 toolset=getattr(args, "toolset", None),
+                                 robust_decompile=getattr(args, "robust_decompile", False))
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
 
     if args.backend == "openai":

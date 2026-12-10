@@ -21,6 +21,11 @@ class VLLMBackend(Backend):
         "wizardlm2:8x22b-q8_0",
         "meta-llama/Meta-Llama-3-70B-Instruct",
         "Qwen/Qwen2.5-7B-Instruct",
+        # Phase 2 diagnostic: larger Qwen2.5 sizes to probe the capability ceiling.
+        # Same tool-call format / lenient-parsing path (self.lenient keys on the
+        # "Qwen/Qwen2.5" prefix below), so no other code change is needed.
+        "Qwen/Qwen2.5-14B-Instruct",
+        "Qwen/Qwen2.5-32B-Instruct",
     ]
     QUIRKS = {
         "mistralai/Mixtral-8x7B-Instruct-v0.1": ModelQuirks(
