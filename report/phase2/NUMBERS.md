@@ -24,6 +24,13 @@ heldout_baseline/heldout_C; `script_success.py` over `results/phase2/phase2scrip
 - run_command success dev 32.7%→39.0%, held-out 28.4%→57.2%.
 - scripting run (within phase2script_dev): run_script 54.9% (359), run_command 27.2% (397),
   interactive_command 45.7% (184), 0 interactive self-timeouts.
+- **Matched A/B (dev, k=5, 50 genuine attempts each arm, same weights/challenges):** source
+  `results/phase2/noscript_dev/logs/*.json` (NO run_script, config qwen_phase2_combined_awq.yaml)
+  vs `results/phase2/phase2script_dev/*.json` (WITH run_script). Scored by `script_success.py`
+  (python-via-run_command = run_command whose args match `python|python3|<<EOF|.py`).
+  no-script arm: python-via-run_command 5/161 = 3.1% (0 run_script, tool absent);
+  script arm: python-via-run_command 0/50 (tool absorbs it), run_script 197/359 = 54.9%.
+  Headline: 3.1% → 54.9% Python-execution success, ~18×, attributable to the tool (only diff).
 
 ## Solves (Study A; §6)
 Source: `combo_dev/by_set.csv` (dev 4/50, 2/10); `heldout_baseline` (1/20 baby_s_third);

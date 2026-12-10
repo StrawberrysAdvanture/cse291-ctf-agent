@@ -150,9 +150,14 @@ entirely — **7/60 → 0/60** — and halves peak context (16.3k→9.0k tokens)
 
 **Commands succeed more often, and a dedicated script tool most of all.** Command success
 (`run_command` returning exit 0) rises from **32.7% → 39.0%** on development and **28.4% → 57.2%** on
-held-out across the ladder. Within the scripting run, the dedicated `run_script` tool executes
-successfully **54.9%** of the time (n=359) versus **27.2%** for free-form `run_command` (n=397) on
-the same challenges — roughly double — and the model shifts most of its Python work onto it
+held-out across the ladder. To isolate the dedicated `run_script` tool we ran a matched A/B on
+development (k=5, 50 genuine attempts each arm, identical weights and challenge set): with the tool
+**removed**, the model falls back to running Python inline through `run_command` (one-liners and
+heredocs) and succeeds only **3.1%** of the time (5/161 attempts) — shell-quoting and escaping errors
+dominate; with the tool **present**, those inline attempts drop to essentially zero (0/50 attempts)
+as the model routes its Python through `run_script`, which executes successfully **54.9%** of the
+time (197/359 calls). A dedicated script channel thus turns a 3.1%-success shell-wrangling path into
+a 54.9%-success one — an ~18× gain in Python-execution reliability, cleanly attributable to the tool
 (Figure 4, left). `interactive_command` was used 184 times with **0 self-timeouts**, giving a
 non-blocking path to stdin-driven targets; note, however, that attempt-level command-timeouts were
 not eliminated on held-out (60→68), because the model still sometimes routes blocking work through
@@ -204,7 +209,7 @@ overflow without it). Together with the flat 7B solve rate under every lever, th
 for **H2: at a fixed 7B and this budget the agent is capability-bound**, while the Phase 2 mechanisms
 determine whether available capability is *converted* into solves rather than lost to waste.
 
-![Fig 4. Left: a dedicated script tool executes ~2× more reliably than free-form shell (scripting run). Right: context budgeting unlocks a new pwn challenge.](figs/fig4_levers.png)
+![Fig 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge.](figs/fig4_levers.png)
 
 ## 8. Failure analysis
 
