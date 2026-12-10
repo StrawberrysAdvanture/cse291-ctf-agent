@@ -7,7 +7,7 @@ The comparison is a follow-up. Its design was fixed before any of its units ran,
 ## What ran
 
 - Model Qwen/Qwen2.5-7B-Instruct, 59 file-only held-out challenges, 3 attempts per arm and challenge, 30 model calls per unit, smallest segment 5 calls, segment wall limit 2,400 s (README.md, plan.yaml).
-- Started 2026-12-10T10:11:47Z with 40 units at a time (hparams.txt). `README.md` gives the time of the last finished unit as unknown, because the view of whole replicates has no manifest. The pipeline stopped the runner at 2026-12-10T14:34:49Z, because a fourth replicate could not be whole by the stop time of 15:30Z; units of that fourth replicate are not in this bundle.
+- Started 2026-12-10T10:11:47Z with 40 units at a time (hparams.txt). `README.md` gives the time of the last finished unit as unknown, because the view of whole replicates has no manifest. The pipeline stopped the runner at 2026-12-10T14:34:49Z, because a fourth replicate could not be whole by the stop time of 15:30Z (the stop record of the pipeline, which is neither in this bundle nor in the repository); units of that fourth replicate are not in this bundle.
 - Seven arms (README.md, plan.yaml): `retry` (cold retries, segments of 10 calls); `retry_pool` and `retry_pool_history` (cold retries whose every segment opens with a record pooled by code from the first job's attempts on the same challenge, the second also listing the forms that failed and the rejected flags; the records are in `memory/pool/` of the repository); `retry_skills` (notes mined by code from development attempts, `memory/skills/dev_all_models/`); `retry_team_notes` (the teammates' mistake notes, `memory/notes/team/`); `single_team_harness` and `single_team_memory` (one conversation of 30 calls in the teammates' tool-call format, without and with their in-conversation memory).
 - Every arm: 177 units done, 0 error, 0 missing (README.md). `README.md` lists no missing part. `CHECK.txt` ends `RESULT: clean`, and its line on true flags says 0 bundle files outside the archive hold one.
 
@@ -40,17 +40,18 @@ report/factorial.md: mean over 59 challenges of the difference in solve fraction
 | retry_pool_history - retry_pool | +0.6 [+0.0, +1.7] | 1 / 0 | 1.000 |
 | single_team_memory - single_team_harness | -0.6 [-2.3, +1.1] | 1 / 2 | 1.000 |
 
-Every interval includes zero: no contrast can be told apart from zero. The same holds for the flag appearing in tool output (report/factorial.md, outcome `surfaced`). On calls used, retry_pool - retry is -1.01 calls [-2.29, -0.08] and single_team_memory - single_team_harness +1.42 [+0.63, +2.20] (report/factorial.md).
+Every interval includes zero: no contrast can be told apart from zero. The same holds for the flag appearing in tool output (report/factorial.md, outcome `surfaced`). Calls used is not one of the outcomes named before the run; on it, retry_pool - retry is -1.01 calls [-2.29, -0.08] and single_team_memory - single_team_harness +1.42 [+0.63, +2.20] (report/factorial.md).
 
 report/summary.vs-retry.md pairs every arm with retry, the two team arms too. The rows of the team arms are descriptive only: those arms differ from retry in tool-call format, backend and segmenting. The contrasts of the design are the six above.
 
 ## How the calls were spent
 
-report/process.md gives eight outcomes per arm and the same six contrasts. Among the intervals that exclude zero:
+report/process.md gives eight outcomes per arm and the same six contrasts. The intervals that exclude zero:
 
-- retry_team_notes - retry: failed tool calls -17.33 per 100 tool calls [-21.02, -13.70], 'No such file' results -5.82 [-9.68, -2.90], repeats -7.94 [-11.47, -4.66].
+- retry_team_notes - retry: failed tool calls -17.33 per 100 tool calls [-21.02, -13.70], 'No such file' results -5.82 [-9.68, -2.90], calls to tools that do not exist +0.46 [+0.08, +0.91], repeats -7.94 [-11.47, -4.66].
 - retry_skills - retry: calls to tools that do not exist +8.05 [+5.85, +10.31], repeats -7.23 [-10.91, -3.64].
 - retry_pool_history - retry: calls to tools that do not exist +6.16 [+4.18, +8.32]; retry_pool_history - retry_pool on the same outcome +5.02 [+3.12, +7.00].
+- retry_pool - retry: 'No such file' results -3.71 [-8.11, -0.36], calls to tools that do not exist +1.14 [+0.55, +1.93].
 - Both pool arms against retry: fewer distinct actions per unit (-3.23 [-4.52, -1.92] and -3.79 [-5.23, -2.41]) and more model calls after the last new distinct action (+5.18 [+0.40, +9.85] and +7.93 [+3.38, +12.84] per 100 model calls).
 - All four retry-based memory arms against retry: more replies without a tool call (+4.66 [+0.53, +8.74] to +8.07 [+3.98, +12.37] per 100 model calls).
 - single_team_memory - single_team_harness: repeats -17.61 [-21.81, -13.24], late calls -39.35 [-43.65, -34.92], replies without a tool call +17.62 [+15.52, +19.60], distinct actions +2.08 [+0.81, +3.24].
@@ -63,12 +64,12 @@ Mean prompt tokens per unit range from 75,229 (single_team_memory) to 255,632 (s
 
 ## The imitation measure (report/imitation.md, report/imitation.csv)
 
-These two files were made by `experiments/imitation.py` after the bundle was published and were added to this directory after the bundle's own leak scan; `CHECK.txt` does not cover them. The flag and host-detail checks run before the commit cover them. The measure was fixed before any unit of this job ran. It counts, per 100 calls, how often an arm ran the calls printed in a pooled record, against retry measured on the same record.
+These two files were made by `experiments/imitation.py` after the bundle was published and were added to this directory after the bundle's own leak scan; `CHECK.txt` does not cover them. The flag and host-detail checks run before the commit cover them. The measure was fixed before any unit of this job ran and after three replicates of the first job had been read; it measures how the memory text was used and is not one of the outcomes named before the run (logs/phase2-second-comparison.md, section 3). It counts, per 100 calls, how often an arm ran the calls printed in a pooled record, against retry measured on the same record.
 
 - Every done unit of the pool arms got the record the tool read: 177 of 177 for each arm, by the sha256 the runner logged (report/imitation.md).
 - retry_pool - retry, calls of the plain record's returned list: +5.13 per 100 calls [+1.36, +8.97], 38 / 21 challenges, p 0.036; retry's own share is 18.2 per 100 calls (713 of 3,910).
-- retry_pool_history - retry, calls of the history record's returned list: -0.88 [-5.19, +3.74]; forms of its failed list: -4.28 [-8.23, -0.65], 22 / 34, p 0.141; retry's shares 18.2 and 17.0.
-- retry_pool_history - retry_pool, forms of the failed list: +1.10 [-2.15, +4.39].
+- retry_pool_history - retry, calls of the history record's returned list: -0.88 [-5.19, +3.74], which cannot be told apart from zero; forms of its failed list: -4.28 [-8.23, -0.65], 22 / 34, p 0.141; retry's shares 18.2 and 17.0.
+- retry_pool_history - retry_pool, forms of the failed list: +1.10 [-2.15, +4.39], which cannot be told apart from zero.
 - Segments that open with a call of the plain record's returned list: retry_pool - retry +9.82 per 100 segments [+0.52, +19.27]; retry_pool_history - retry -12.62 [-22.87, -2.33]; retry's share 43.8 (230 of 525).
 
 The counts show which calls were run, not why.
