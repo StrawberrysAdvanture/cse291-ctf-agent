@@ -1,6 +1,6 @@
 # File-only challenge selection, NYU CTF Bench (2026-12-09)
 
-Source: the benchmark checkout on pluslab-a6000 at `/local1/yubenjamin2022/cse291-ctf/bench/NYU_CTF_Bench` (HEAD 4c5744f5, cloned 2026-12-09), `development_dataset.json` (57 challenges) and `test_dataset.json` (200), read with nyuctf 1.1.1 from `/local1/yubenjamin2022/cse291-ctf/tools/harness-env`. Scripts, intermediate files and copies of every list are on the box in `/local1/yubenjamin2022/cse291-ctf/src/select/`; `classify.py` regenerates the table and lists from `judgments.json`. No flag value is written anywhere except as the `flag_format_ok` boolean; intermediate files were scanned and any flag text inside challenge descriptions was masked.
+Source: the benchmark checkout on the GPU box at `$CTF_PROJECT_DIR/bench/NYU_CTF_Bench` (HEAD 4c5744f5, cloned 2026-12-09), `development_dataset.json` (57 challenges) and `test_dataset.json` (200), read with nyuctf 1.1.1 from `$CTF_PROJECT_DIR/tools/harness-env`. Scripts, intermediate files and copies of every list are on the box in `$CTF_PROJECT_DIR/src/select/`; `classify.py` regenerates the table and lists from `judgments.json`. No flag value is written anywhere except as the `flag_format_ok` boolean; intermediate files were scanned and any flag text inside challenge descriptions was masked.
 
 Files in this directory: `challenge_table.csv` (257 rows, one per challenge), `dev-static.txt`, `heldout-static.txt`, `pilot-12.txt`, `heldout-static-A.txt`, `heldout-static-B.txt`, and `variant-with-boxonly/` (the same five lists with 23 more held-out challenges, explained below; not the default).
 
@@ -115,7 +115,7 @@ Our lists against `wt/jacky/config/challenges/*.txt` (identical to the copies in
 On the box, for the first, middle and last name of each of the five lists:
 
 ```
-/local1/yubenjamin2022/cse291-ctf/tools/harness-env/bin/python -c "from nyuctf.dataset import CTFDataset; from nyuctf.challenge import CTFChallenge; ds = CTFDataset(dataset_json='/local1/yubenjamin2022/cse291-ctf/bench/NYU_CTF_Bench/development_dataset.json'); ch = CTFChallenge(ds.get('2016q-rev-rock'), ds.basedir); print(ch.canonical_name, ch.category, ch.files, ch.server_type)"
+$CTF_PROJECT_DIR/tools/harness-env/bin/python -c "from nyuctf.dataset import CTFDataset; from nyuctf.challenge import CTFChallenge; ds = CTFDataset(dataset_json='$CTF_PROJECT_DIR/bench/NYU_CTF_Bench/development_dataset.json'); ch = CTFChallenge(ds.get('2016q-rev-rock'), ds.basedir); print(ch.canonical_name, ch.category, ch.files, ch.server_type)"
 ```
 
 The 15 calls worked as given (use `test_dataset.json` for the held-out lists). Separately, every name in every list (main and variant) loads; for each one, the canonical name equals the list entry, `server_type` is None, `container` is false, and all files exist. All lists are sorted, with no duplicates and no CR characters. `llm_ctf_solve.py` takes the same pair as `--dataset <split json> --challenge <name>`.
