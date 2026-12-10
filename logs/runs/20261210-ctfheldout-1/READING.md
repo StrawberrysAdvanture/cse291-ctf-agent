@@ -113,18 +113,23 @@ tables equal the bundle's own counts. Its findings:
 
 - Work redone (`redone`, n = 57): every arm is above retry, from +7.93 [+3.97, +11.92]
   (memory_note) to +16.68 [+11.76, +21.53] (memory_record); the three arms that carry nothing
-  between segments are above it as well (+8.89 to +14.12, intervals above zero), so a difference
-  from retry cannot be credited to the carried text alone.
+  between segments are above it as well (retry_lessons +8.89 [+5.36, +12.47], retry_cases_others
+  +9.63 [+6.03, +13.12], retry_lessons_others +14.12 [+9.58, +18.73]), so a difference from retry
+  cannot be credited to the carried text alone.
 - Later segments with no new command (`no_new_command`, n = 57): the four carrying arms are above
-  retry (+7.91 to +14.91, intervals above zero); retry_lessons is below it, -4.39 [-8.42, -0.70];
-  the other two cannot be told apart from it.
+  retry (memory_note +7.91 [+3.86, +12.11], memory_both +11.23 [+6.32, +16.32],
+  memory_both_lessons_others +12.89 [+8.16, +17.89], memory_record +14.91 [+10.35, +19.47]);
+  retry_lessons is below it, -4.39 [-8.42, -0.70]; the other two cannot be told apart from it.
 - Rejected flags resubmitted (`resubmitted`, n 11 to 18): memory_both +21.04 [+8.79, +34.66] and
   memory_record +12.56 [+1.19, +25.55]; the other arms cannot be told apart from retry.
 - Replies without a tool call (`no_tool_replies`, n = 59): single +21.24 [+17.76, +24.68]; the
-  four carrying arms +3.70 to +6.44, intervals above zero; the other three arms cannot be told
-  apart from retry.
-- Calls after the last new distinct action (`after_last_new`, n = 59; its contrast was added after
-  four replicates had been read): single +30.02 [+26.03, +33.74]; memory_record +3.26
+  four carrying arms are above retry (memory_both_lessons_others +3.70 [+0.49, +7.00],
+  memory_record +5.12 [+2.30, +8.07], memory_note +5.43 [+2.97, +7.93], memory_both +6.44
+  [+3.54, +9.21]); the other three arms cannot be told apart from retry.
+- Calls after the last new distinct action (`after_last_new`, n = 59). The held-out design of
+  00:12 UTC names this outcome (worklog, section 8); that design entry was recorded one minute
+  after the job started and before any held-out result was read. Its contrast was added after four
+  replicates had been read (report Section 8.7). single +30.02 [+26.03, +33.74]; memory_record +3.26
   [+0.35, +6.26]; retry_cases_others -4.19 [-7.47, -0.75]; the others cannot be told apart from
   retry.
 - `report/secondary_contrasts.vs-memory_both.md` is used only for the rows

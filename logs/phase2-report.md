@@ -1,6 +1,6 @@
 # Resource-Bounded CTF Agents, Phase 2: Memory Across Restarted Attempts
 
-Status: not yet checked. An independent check of this report against the bundle runs after it is written; this line is replaced when that check and its corrections are done.
+Status: checked against the bundle by an independent checker on 2026-12-10 (verdict FIX_FIRST; 13 findings corrected, 0 left unchanged for a stated reason).
 
 Team: Jackie Liu, Benjamin Yu, Steven Zhang · Option 7 · Repo:
 https://github.com/StrawberrysAdvanture/cse291-ctf-agent, branch `autoresearch`
@@ -44,12 +44,18 @@ cold retries or from the single long conversation (README.md, report/factorial.m
    and memory_both_lessons_others - memory_both -0.7 [-2.4, +0.7] points on solves, none told
    apart from zero (report/factorial.md).
 5. Commands already run in an earlier segment were 18.0% (594/3292) of retry's later-segment
-   commands against 25.9% to 34.1% in the four arms that carry a record or a note and 25.5% to
-   29.2% in the three arms that carry nothing between segments (every difference from retry above
-   zero in the contrasts computed after the run), rejected flags were resubmitted in 4.9% (6/123)
-   of retry's later submissions against 10.6% to 28.2% in the four carrying arms, and replies
-   without a tool call were 47.8% in single against 22.0% to 32.2% in the restart arms
-   (memory/memory_summary.md, report/toolless.md, report/secondary_contrasts.md).
+   commands against 25.9% (722/2792, memory_note) to 34.1% (953/2792, memory_record) in the four
+   arms that carry a record or a note and 25.5% (932/3657, retry_lessons) to 29.2% (989/3384,
+   retry_lessons_others) in the three arms that carry nothing between segments (every difference
+   from retry above zero in the contrasts computed after the run). Rejected flags were resubmitted
+   in 4.9% (6/123) of retry's later submissions against 10.6% (19/179, memory_both_lessons_others)
+   to 28.2% (33/117, memory_both) in the four carrying arms. In the contrasts over challenges
+   computed after the run, memory_both (+21.04 points [+8.79, +34.66] on 11 challenges) and
+   memory_record (+12.56 [+1.19, +25.55] on 14) are above retry, and memory_note (+15.41 [-5.58, +36.15] on 15) and memory_both_lessons_others
+   (-3.48 [-21.92, +9.83] on 13) cannot be told apart from zero. Replies without a tool call were
+   47.8% (4092/8569) in single against 22.0% (1878/8545, retry_cases_others) to 32.2% (2607/8095,
+   memory_both) in the restart arms (memory/memory_summary.md, report/toolless.md,
+   report/secondary_contrasts.md).
 
 ## 2. Where this round starts from
 
@@ -379,8 +385,8 @@ challenge).
 
 What Table D3 shows. Every contrast rests on at most three challenges with a nonzero difference,
 and no sign test on solves is below p = 0.5, so none of the solve contrasts can be told apart from
-zero. An interval that ends at 0.0 means that no challenge went the other way, not that the effect
-cannot be negative. In model calls used, retry minus single is +0.71 [+0.11, +1.46] (4 / 0,
+zero. An interval that ends at 0.0 means that no challenge had a difference of the opposite sign,
+not that the effect cannot be negative. In model calls used, retry minus single is +0.71 [+0.11, +1.46] (4 / 0,
 p 0.125); it comes from the 4 single segments killed at the wall limit before their 30th call.
 
 ## 4. Design: memory across attempts and across challenges
@@ -738,13 +744,16 @@ the extension to 0 after it: the `memory_note` solve of `2013q-msc-networking_1`
 as a solve whose flag was seen only encoded (hex, in its third segment). The digest script was
 corrected in the same commit to mask every true flag: digest files holding a true flag went from 2
 before the correction to 0 after it. The held-out bundle was scored again by `publish.sh` with the
-scorer of the analysis checkout at commit bfdc250 (Section 8). On the held-out run the scorer found
+scorer of the analysis checkout at commit bfdc250; for every bundle from the second replicate on,
+the final one included, that checkout had two lines of the home-path check corrected in place (in
+`experiments/sanitize.py` and `experiments/publish.sh`, the lines of commit e4c7839), and
+`experiments/score.py` was as committed (Section 8). On the held-out run the scorer found
 0 unsupported solves and 0 solves whose flag was seen only encoded, in every arm (report/summary.md),
 and all 90 solved units have the seen form `plain` (column `flag_seen_form` of report/units.csv).
 The bundle's leak scan counts 0 files outside the trace archive that contain a true flag
 (CHECK.txt). The check still compares strings, so text the
-model wrote can reach the evidence (a command such as `echo`, a quoted file in the record, the
-note), and a flag that appeared only in another encoding still counts as unsupported. Results are
+model wrote can appear in what the check counts as evidence (a command such as `echo`, a quoted
+file in the record, the note), and a flag that appeared only in another encoding still counts as unsupported. Results are
 reported twice: with all solves the scorer verified, and with supported solves only. The memory
 measures (Section 7.4, item 4) state separately whether a later-segment solve had the flag in
 earlier tool output.
@@ -804,8 +813,9 @@ are kept as the evidence of a solve.
 
 ## 7. Measurements
 
-The primary outcome, fixed before the run in the design entry of the project log stamped
-2026-12-10T00:12Z, is the per-challenge solve fraction over replicates; the project's contract
+The primary outcome, named in the design entry of the project log stamped 2026-12-10T00:12Z, which
+was recorded one minute after the job started and before any held-out result was read (Section
+8.7), is the per-challenge solve fraction over replicates; the project's contract
 compares it over challenges (`experiments/factorial.py`).
 The secondary outcomes, named because solves are few with this model, are whether the true flag
 appeared in tool output, work redone in later segments, rejected flags resubmitted, replies without
@@ -1101,8 +1111,8 @@ What Tables R6 to R9 show:
 - Every interval on solved and on surfaced includes zero: none of these 38 contrasts (19 per
   outcome in report/factorial.md) can be told apart from zero. On solved no sign test gives p below
   0.250, and no contrast has more than 3 challenges on which the two sides differ. An interval that
-  ends at 0.0 means that no challenge went the other way, not that the effect cannot have the
-  other sign.
+  ends at 0.0 means that no challenge had a difference of the opposite sign, not that the effect
+  cannot have the other sign.
 - memory_note, memory_record and memory_both had a higher solve fraction than retry on no challenge
   (0 higher against 3, 2 and 2 lower).
 - retry_cases_others - retry comes from two challenges (report/per_challenge.csv):
@@ -1116,8 +1126,10 @@ What Tables R6 to R9 show:
   +0.43 calls of a budget of 30. Against single all eight sign tests on calls used give p below
   0.05, three of them (retry, retry_lessons_others, retry_cases_others) with an interval that
   includes zero.
-- Table R9: no memory from other challenges is told apart from zero, neither over whole units nor
-  in first segments.
+- Table R9: on solved and surfaced, no memory from other challenges is told apart from zero,
+  neither over whole units nor in first segments. On calls used, retry_lessons - retry, +0.34
+  [+0.01, +0.75], and retry_lessons_others - retry, +0.26 [+0.01, +0.64], exclude zero (lower bound
+  0.010169491525423693 for both in report/factorial.csv); they are two of the nine intervals above.
 
 ### 8.5 Replies without a tool call
 
@@ -1150,11 +1162,16 @@ written after the first three replicates and validated on them. On this bundle i
 equal rows 1a, 1b, 1d and 2 of memory/memory_summary.md, the columns "replies" and "without a tool
 call" of report/toolless.md, and the counts of the row "calls after the last new distinct action"
 of report/summary.md, for every arm. Its 14 tests ran with this bundle given: 13 passed, and 1 was
-skipped because it compares with `experiments/process.py`, which is not on this branch. The pairs
-are those of report/factorial.md, fixed before the results: every arm against retry
+skipped because it compares with `experiments/process.py`, which is not on this branch (source: a
+run of `python3 -m unittest tests.test_secondary_contrasts` from `<repo>` with
+`SECONDARY_BUNDLE_DIR=logs/runs/20261210-ctfheldout-1`, Python 3.13.12, on 2026-12-10 during the
+check of this report; the independent checker's run gave the same counts). The pairs used are
+those of report/factorial.md, fixed before the results: every arm against retry
 (report/secondary_contrasts.md and .csv), and memory_both_lessons_others against memory_both, its
 base arm (only the rows memory_both_lessons_others - memory_both of
-report/secondary_contrasts.vs-memory_both.md). No other pair was computed or is stated here. The
+report/secondary_contrasts.vs-memory_both.md). That file also holds computed rows of every other
+arm against memory_both for all six outcomes; they are not used here, because those pairs were
+not fixed before the results. The
 2x2 effects of record and note are not computed for these outcomes, and single has no restarts, so
 the four restart outcomes of Section 8.6 have no row against single; the two outcomes counted per
 unit (Tables R11 and R17) have one. A difference whose interval includes zero cannot be told apart
@@ -1253,8 +1270,11 @@ What Tables R12 to R14 can and cannot show:
   +8.89 (retry_lessons), +14.12 (retry_lessons_others) and +9.63 (retry_cases_others), every
   interval above zero. The differences of the two groups are of similar size, so a difference from
   retry cannot be credited to the carried text alone. `redone_first5` shows the same: +5.97 to
-  +17.14 in the carrying arms and +11.18 to +17.21 in the other three. No contrast between a
-  carrying arm and one of those three arms is computed, so none is stated as tested.
+  +17.14 in the carrying arms and +11.18 to +17.21 in the other three. Contrasts of those three
+  arms against memory_both, a carrying arm, were computed
+  (report/secondary_contrasts.vs-memory_both.md) and are not used as tests, because those pairs
+  were not fixed before the results; for these outcomes the bundle holds no other contrast between
+  a carrying arm and one of those three arms.
 - A third segment is compared with two earlier segments, a second segment with one.
 - `no_new_command` includes later segments that ran no command at all (row 1d: 76 of
   memory_record's 151, 52 of memory_both's 128, 74 of memory_both_lessons_others' 141, 47 of
@@ -1262,8 +1282,10 @@ What Tables R12 to R14 can and cannot show:
   +14.91 points, each interval above zero. Of the three arms that carry nothing between segments,
   retry_lessons is below retry, -4.39 [-8.42, -0.70], and the other two cannot be told apart from
   it. The table therefore shows more later segments without a new command in the carrying arms
-  than in retry, and not in the three other arms; whether the carrying arms differ from those three
-  was not tested.
+  than in retry, and not in the three other arms. Whether the carrying arms differ from those three
+  is not tested here: the rows of those three arms against memory_both in
+  report/secondary_contrasts.vs-memory_both.md were computed and are not used as tests, because
+  those pairs were not fixed before the results.
 - `resubmitted` has a value on few challenges (n 11 to 18). memory_both, +21.04 [+8.79, +34.66]
   on 11 challenges, and memory_record, +12.56 [+1.19, +25.55] on 14, resubmitted a larger share of
   rejected flags than retry; the other five arms cannot be told apart from retry. The record lists
@@ -1632,8 +1654,8 @@ silent parse failure as a tool fault would move many of these units (notes-B.md,
 
 Use of what the agent was given, in the labelled unsolved units. Labeller A recorded in each
 restart unit's reason whether the carried or given text was used (the later behaviour followed
-it), ignored (no visible trace), misleading (it stated something wrong or a dead-end plan as fact
-and the segment followed it) or mixed (notes-A.md). Used does not mean helpful: every unit here is
+it), ignored (no visible trace), misleading (it stated something wrong, or a plan that could not
+work, as fact and the segment followed it) or mixed (notes-A.md). Used does not mean helpful: every unit here is
 unsolved.
 
 Table H4. Use of the carried or given text, labeller A (notes-A.md, from labels/labels-A.csv).
@@ -1685,7 +1707,7 @@ carried wrong plans as NEXT; a record that is accurate but keeps only the last s
 command, names decompiled functions without their content, and lists extractions as done after the
 reset removed the files; the Ghidra tools do not expand `~`, so the prompt's own form
 `~/ctf_files/<subdirectory>/<file>` returned "file not found in the container" (6 parallel_vm units
-labelled tool interface on it); the output cap hid parameters printed at the end of a script
+labelled tool interface on it); the output cap cut off the parameters printed at the end of a script
 (2022f-cry-m_ster_0f_prn9) and most of an r2 script (2018f-rev-free_as_in_freedom); lessons applied
 out of context, and rev units of retry_cases_others given a forensics packet-capture example; two
 near misses (memory_both_lessons_others / 2018q-for-whyos reached the flag field as the budget
@@ -1743,13 +1765,14 @@ the sandbox launcher's path in a process listing (Section 6).
 
 ### 10.1 The answer to the question
 
-The primary outcome was fixed before the run (the design entry of 00:12Z, Section 7): the
+The primary outcome was named in the design entry stamped 00:12Z, which was recorded one minute
+after the job started and before any held-out result was read (Sections 7 and 8.7): the
 per-challenge solve fraction over the 5 replicates, compared over the 59 held-out challenges
 (report/factorial.md). Under the project's contract, an arm that ran as specified and did no
 better than its comparison arm is reported as the result. Every number below is a mean difference in percentage points with its 95%
 bootstrap interval over challenges.
 
-- Carried memory did not beat cold retries. memory_note - retry is -1.4 [-3.1, +0.0],
+- Carried memory did no better than cold retries. memory_note - retry is -1.4 [-3.1, +0.0],
   memory_record - retry -1.0 [-2.7, +0.0] and memory_both - retry -1.0 [-2.7, +0.0]; none can be
   told apart from zero, and none of the three arms had a higher solve fraction than retry on any
   challenge (0 higher against 3, 2 and 2 lower). The arms solved 8, 9 and 9 of 295 units against
@@ -1762,16 +1785,18 @@ bootstrap interval over challenges.
   -1.0 [-2.7, +0.0], retry_lessons_others - retry +0.0 [-1.0, +1.0], retry_cases_others - retry
   +1.0 [-2.0, +5.1], memory_both_lessons_others - memory_both -0.7 [-2.4, +0.7]; in first segments
   against the pooled plain first segments +0.3 [-0.2, +1.1], -0.3 [-1.9, +0.8], +1.0 [-0.2, +3.2]
-  and -0.7 [-2.2, +0.5] (report/hazard.md, table 3). None can be told apart from zero. The worked
-  example's one distinct gain, 2021q-for-lazy_leaks at 5 of 5 against 0 of 5 for retry, is a
-  single challenge whose flag appears in plain text in its file; on 2023q-rev-rebug_1 the
-  difference goes the other way, 0 of 5 against 2 of 5.
+  and -0.7 [-2.2, +0.5] (report/hazard.md, table 3). None can be told apart from zero.
+  retry_cases_others - retry comes from two challenges (report/per_challenge.csv):
+  2021q-for-lazy_leaks, 5 of 5 against 0 of 5, a challenge whose flag appears in plain text in its
+  file and on which the solving steps follow those of the worked example (Section 9.3), and
+  2023q-rev-rebug_1, where the difference has the opposite sign, 0 of 5 against 2 of 5.
 - No restart arm differed from the single long conversation on solves: retry - single +1.0 [+0.0,
   +2.7], memory_note - single -0.3 [-1.4, +0.7], memory_record - single +0.0 [-1.0, +1.0],
   memory_both - single +0.0 [+0.0, +0.0], retry_lessons - single +0.0 [+0.0, +0.0],
   retry_lessons_others - single +1.0 [-0.7, +3.4], retry_cases_others - single +2.0 [+0.0, +5.8],
   memory_both_lessons_others - single -0.7 [-2.4, +0.7]. None can be told apart from zero.
-  Restarting changed how the calls were spent, not the solves: single gave no tool call in 47.8% of
+  Restarting changed how the calls were spent, while its difference on solves cannot be told apart
+  from zero: single gave no tool call in 47.8% of
   its replies against 22.0% to 32.2% in the restart arms (report/toolless.md); single - retry is
   +21.24 [+17.76, +24.68] points on replies without a tool call and +30.02 [+26.03, +33.74] on calls
   after the last new distinct action (report/secondary_contrasts.md); and a unit of single used 239994
@@ -1814,7 +1839,8 @@ and before any held-out result was read (Section 7):
 - Identically treated arms differ by as much as the arms of the comparison do. The first segments
   of retry, memory_note, memory_record and memory_both run under identical conditions and solved
   11, 5, 7 and 5 of 295 units (Section 8.8).
-- Carrying a flag that earlier output had shown worked, and did not change the outcome. Every later-segment
+- Carrying a flag that earlier output had shown worked, but no effect of it on the outcome can be
+  told apart from zero. Every later-segment
   solve of memory_both and memory_both_lessons_others had the flag in its carried text, in the note,
   the record's command list or both (Section 9.3), yet no later window of any arm is told apart
   from a fresh first attempt (Table R19), and the whole-unit solve fractions of these arms are not
@@ -1827,9 +1853,10 @@ and before any held-out result was read (Section 7):
   that do not exist 3.15 to 4.43 times per 100 tool calls against 0.02 to 0.70 in the other arms
   (report/summary.md, no interval). The arms that carry a record or a note had more later segments
   without a new command and more replies without a tool call than retry (Tables R11 and R14).
-- Where given text changed what the agent did on a challenge, it was copied. The five
-  retry_cases_others solves of 2021q-for-lazy_leaks follow the steps of the worked example (Section
-  9.3). Across challenges, retry_cases_others - retry cannot be told apart from zero.
+- On one challenge the solving steps follow a given text. The five retry_cases_others solves of
+  2021q-for-lazy_leaks follow the steps of the worked example (Section 9.3); this is a difference
+  on one challenge, identified after the results were read. Across challenges, retry_cases_others -
+  retry, +1.0 [-2.0, +5.1] points, cannot be told apart from zero (report/factorial.md).
 - The labelled sample shows the same failure kinds in every arm: missing model knowledge 49 and an
   unproductive execution loop 48 of 107 primary labels, the tool interface 10 (Table H1). Many
   loops are runs of replies whose tool call never ran because it was malformed: labeller B counts a
@@ -2115,6 +2142,7 @@ bundle file is used.
 | Tables R5 to R9: contrasts over challenges for solved, surfaced and calls used; unrounded bounds | | `repo/logs/runs/20261210-ctfheldout-1/``report/factorial.md`, `report/factorial.csv`, `report/hazard.md` (table 3), `report/summary.vs-retry.md` |
 | Tables R10, R12, R13, R15, R16, R18, R19 and the figure captions | | `repo/logs/runs/20261210-ctfheldout-1/``report/toolless.md`, `memory/memory_summary.md`, `report/summary.md`, `report/hazard.md`, `report/hazard.csv`, `figures/figures.md` |
 | Tables R11, R14, R17: contrasts of the secondary outcomes that the bundle gives only as shares, computed after the run | | `repo/experiments/secondary_contrasts.py`, `repo/tests/test_secondary_contrasts.py`; `repo/logs/runs/20261210-ctfheldout-1/``report/secondary_contrasts.md`, `.csv`, `.vs-memory_both.md`; `LOG` (2026-12-10T08:15Z entry: the script and its validation on three replicates); the instructions of the report stage (contrast of `after_last_new` added at about 09:45 UTC) |
+| Tests of `experiments/secondary_contrasts.py` with the held-out bundle given: 14 ran, 13 passed, 1 skipped (`experiments.process` cannot be imported) | | A run of `python3 -m unittest tests.test_secondary_contrasts` from `repo/` with `SECONDARY_BUNDLE_DIR=logs/runs/20261210-ctfheldout-1`, Python 3.13.12, on 2026-12-10 during the check of this report; the independent checker's run gave the same counts |
 | Timing of the naming of the outcomes: methods draft commit fa87f6e at 2026-12-10T01:03:28Z, job start 00:54:18Z, first replicate whole 03:13:34Z; calls after the last new action named in the 00:12Z design entry, committed to the project's records at 00:55 UTC and in the worklog's section 8 at 01:30 UTC (893f8b7) | | `git log` of `repo/logs/phase2-methods-draft.md` and of `repo/logs/worklog-2026-12-09-autoresearch.md`; `LOG` (00:12Z and 00:54:18Z entries, 08:15Z entry item 4) |
 | Units to review and how each was resolved (Section 6) | | `repo/logs/runs/20261210-ctfheldout-1/``report/summary.md`; `score.json` and `seg<k>.json` of the three units, read on the GPU box in the five-replicate view of the job (the same files are in `traces.tar.xz`) |
 | Held-out labels: 107 units by A, 36 by B, Tables H1 to H4, agreement 28 of 36, kappa 0.656, cases | | `repo/logs/runs/20261210-ctfheldout-1/``labels/labels-A.csv`, `labels/labels-B.csv`, `labels/notes-A.md`, `labels/notes-B.md`, `labels/agreement.txt`; the models of the two labellers: the log of the pipeline's coordinator |
