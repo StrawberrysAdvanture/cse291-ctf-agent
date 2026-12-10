@@ -1,4 +1,5 @@
 from .utils import *
+import os
 from argparse import Namespace
 from pathlib import Path
 
@@ -93,12 +94,13 @@ class VLLMBackend(Backend):
     def client_setup(self):
         if self.api_endpoint:
             base_url = self.api_endpoint
-        elif "MODEL_URL" in KEYS:
+        elif KEYS and "MODEL_URL" in KEYS:
             base_url = KEYS["MODEL_URL"].strip()
         else:
             raise ValueError(f"No VLLM Endpoint provided")
         self.client = OpenAI(
-            api_key = "EMPTY",
+            # A server started with a key (vllm serve --api-key, or VLLM_API_KEY) needs it here too.
+            api_key = self.api_key or os.environ.get("VLLM_API_KEY") or "EMPTY",
             base_url=base_url
         )
 
