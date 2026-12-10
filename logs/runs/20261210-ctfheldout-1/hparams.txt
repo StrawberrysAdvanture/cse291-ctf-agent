@@ -1,0 +1,147 @@
+RUNTIME_HPARAMS_BEGIN
+job=20261210-ctfheldout-1 started=2026-12-10T00:54:18Z concurrency=40 extra=--only-arm single --only-arm retry --only-arm memory_note --only-arm memory_record --only-arm memory_both --only-arm retry_lessons --only-arm retry_lessons_others --only-arm retry_cases_others --only-arm memory_both_lessons_others
+commit=a6f46d8e064c257f6c15cb75644133da8c06a178 dirty_files=0
+plan_source=experiments/plans/heldout.yaml plan_sha256=c0addc61e429a5d0
+plan| # Held-out comparison of memory across attempts, at an equal budget of model calls per unit.
+plan| # A unit is a sequence of segments (fresh container, fresh conversation); what a restart carries:
+plan| #   single             (reference) the simple agent: one segment with the whole budget, no restart
+plan| #   retry              nothing: cold retries (the ablation that removes the memory)
+plan| #   memory_note        the model's own structured note about the earlier attempts (one call each, charged)
+plan| #   memory_record      a record built by code from what the environment returned in the earlier attempts
+plan| #   memory_both        the record, then the model's note marked as unverified (one call each, charged)
+plan| #   record_flags_only  ablation of the record: only rejected flags and unsubmitted flag-shaped strings
+plan| #   retry_lessons, memory_both_lessons   the same two arms with memory across challenges added:
+plan| #                      lessons distilled from the records of attempts on the development challenges
+plan| #   retry_lessons_others   cold retries with lessons this model distilled from OTHER models' records
+plan| #                      on the development challenges
+plan| #   retry_cases_others     cold retries with one worked example: the record of another model's solved
+plan| #                      attempt on a different development challenge of the same category
+plan| #   memory_both_lessons_others   record and note within the challenge, plus the lessons from other models
+plan| # retry / memory_note / memory_record / memory_both form a 2x2 design: record yes or no, note yes or no.
+plan| # Launch with CTF_MODEL, CTF_BASE_CONFIG, CTF_HELDOUT_LIST, CTF_B, CTF_S and CTF_K set; --only-arm selects arms.
+plan| dataset: ${CTF_PROJECT_DIR}/bench/NYU_CTF_Bench/test_dataset.json
+plan| challenges: ${CTF_HELDOUT_LIST}
+plan| attempts: ${CTF_K}
+plan| budget_calls: ${CTF_B}
+plan| segment_wall_s: 2400
+plan| min_segment_calls: 5
+plan| endpoint: http://127.0.0.1:18291/v1
+plan| key_file: ${CTF_PROJECT_DIR}/.vllm_key
+plan| solver: [${CTF_PROJECT_DIR}/tools/harness-env/bin/python, llm_ctf_solve.py]
+plan| order_seed: 291
+plan| order: by_attempt        # all of attempt 0 first, then attempt 1, ...: a stopped run holds whole replicates
+plan| env:
+plan|   CTF_MODEL: ${CTF_MODEL}            # served model name, set when the job is launched
+plan|   CTF_SANDBOX: bwrap
+plan|   CTF_ROOTFS: ${CTF_PROJECT_DIR}/sandbox/rootfs
+plan|   CTF_SANDBOX_HOMES: ${CTF_PROJECT_DIR}/runs/sandbox-homes
+plan|   CTF_BWRAP: ${CTF_PROJECT_DIR}/tools/bin/bwrap
+plan|   CTF_GHIDRA: ${CTF_PROJECT_DIR}/tools/ghidra_11.0.1_PUBLIC/support/analyzeHeadless
+plan|   CTF_JAVA_HOME: ${CTF_PROJECT_DIR}/tools/harness-env
+plan|   CTF_GHIDRA_USERHOME: ${CTF_PROJECT_DIR}/cache/ghidra-home
+plan|   CTF_DECOMP_CACHE: ${CTF_PROJECT_DIR}/cache/decomp
+plan|   CTF_MAX_CMD_TIMEOUT: "300"
+plan|   GHIDRA_TIMEOUT: "300"
+plan|   TMPDIR: ${CTF_PROJECT_DIR}/cache/tmp
+plan| arms:
+plan|   - {name: single,        config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_B}, max_segments: 1, carry: none}
+plan|   - {name: retry,         config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: memory_note,   config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: summary}
+plan|   - {name: memory_record, config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: facts}
+plan|   - {name: memory_both,   config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: hybrid}
+plan|   - {name: record_flags_only, config: ${CTF_BASE_CONFIG}, segment_calls: ${CTF_S}, carry: facts_nocmds}
+plan|   - {name: retry_lessons,       config: ${CTF_LESSONS_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: memory_both_lessons, config: ${CTF_LESSONS_CONFIG}, segment_calls: ${CTF_S}, carry: hybrid}
+plan|   - {name: retry_lessons_others, config: ${CTF_LESSONS_OTHERS_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: retry_cases_others,  config: ${CTF_CASES_OTHERS_CONFIG}, segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: memory_both_lessons_others, config: ${CTF_LESSONS_OTHERS_CONFIG}, segment_calls: ${CTF_S}, carry: hybrid}
+config=config/a6000/q7b_cases_others.yaml sha256=a19e88e27b642d8c
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either.
+config|   no_tool_nudge: true
+config|   lessons_dir: memory/cases/dev_other_models   # relative to the repository root
+config=config/a6000/q7b_lessons_others.yaml sha256=6706155cdef0913c
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either.
+config|   no_tool_nudge: true
+config|   lessons_dir: memory/lessons/dev_other_models   # relative to the repository root
+config=config/a6000/q7b_lessons.yaml sha256=1226bf5fff3e1fd4
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either.
+config|   no_tool_nudge: true
+config|   lessons_dir: memory/lessons/dev   # relative to the repository root
+config=config/a6000/q7b.yaml sha256=37bc524c03f709d4
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "Qwen/Qwen2.5-7B-Instruct"   # the served name; overridden by CTF_MODEL from the plan
+config|   temperature: 0.6
+config|   repetition_penalty: 1.0
+config|   max_tokens: 1024
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config|   # The team's nudge (issue I9): after a reply that calls no tool, the next message says so and
+config|   # asks for a tool call, instead of "Please proceed". In the development round 34% of this
+config|   # model's replies called no tool, and 87% of the replies that followed one did not either.
+config|   no_tool_nudge: true
+served_models="id":"Qwen/Qwen2.5-7B-Instruct"
+rootfs=ctfenv-offline bwrap=bubblewrap 0.13.1 carry_model=Qwen/Qwen2.5-7B-Instruct
+RUNTIME_HPARAMS_END

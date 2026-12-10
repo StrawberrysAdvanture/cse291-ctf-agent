@@ -1,0 +1,53 @@
+# Held-out comparison of memory across attempts, at an equal budget of model calls per unit.
+# A unit is a sequence of segments (fresh container, fresh conversation); what a restart carries:
+#   single             (reference) the simple agent: one segment with the whole budget, no restart
+#   retry              nothing: cold retries (the ablation that removes the memory)
+#   memory_note        the model's own structured note about the earlier attempts (one call each, charged)
+#   memory_record      a record built by code from what the environment returned in the earlier attempts
+#   memory_both        the record, then the model's note marked as unverified (one call each, charged)
+#   record_flags_only  ablation of the record: only rejected flags and unsubmitted flag-shaped strings
+#   retry_lessons, memory_both_lessons   the same two arms with memory across challenges added:
+#                      lessons distilled from the records of attempts on the development challenges
+#   retry_lessons_others   cold retries with lessons this model distilled from OTHER models' records
+#                      on the development challenges
+#   retry_cases_others     cold retries with one worked example: the record of another model's solved
+#                      attempt on a different development challenge of the same category
+#   memory_both_lessons_others   record and note within the challenge, plus the lessons from other models
+# retry / memory_note / memory_record / memory_both form a 2x2 design: record yes or no, note yes or no.
+# Launch with CTF_MODEL, CTF_BASE_CONFIG, CTF_HELDOUT_LIST, CTF_B, CTF_S and CTF_K set; --only-arm selects arms.
+dataset: <HOST_PATH>/cse291-ctf/bench/NYU_CTF_Bench/test_dataset.json
+challenges: config/challenges/a6000/variant-with-boxonly/heldout-static.txt
+attempts: 1
+budget_calls: 30
+segment_wall_s: 2400
+min_segment_calls: 5
+endpoint: http://127.0.0.1:18291/v1
+key_file: <HOST_PATH>/cse291-ctf/.vllm_key
+solver: [<HOST_PATH>/cse291-ctf/tools/harness-env/bin/python, llm_ctf_solve.py]
+order_seed: 291
+order: by_attempt        # all of attempt 0 first, then attempt 1, ...: a stopped run holds whole replicates
+env:
+  CTF_MODEL: Qwen/Qwen2.5-7B-Instruct            # served model name, set when the job is launched
+  CTF_SANDBOX: bwrap
+  CTF_ROOTFS: <HOST_PATH>/cse291-ctf/sandbox/rootfs
+  CTF_SANDBOX_HOMES: <HOST_PATH>/cse291-ctf/runs/sandbox-homes
+  CTF_BWRAP: <HOST_PATH>/cse291-ctf/tools/bin/bwrap
+  CTF_GHIDRA: <HOST_PATH>/cse291-ctf/tools/ghidra_11.0.1_PUBLIC/support/analyzeHeadless
+  CTF_JAVA_HOME: <HOST_PATH>/cse291-ctf/tools/harness-env
+  CTF_GHIDRA_USERHOME: <HOST_PATH>/cse291-ctf/cache/ghidra-home
+  CTF_DECOMP_CACHE: <HOST_PATH>/cse291-ctf/cache/decomp
+  CTF_MAX_CMD_TIMEOUT: "300"
+  GHIDRA_TIMEOUT: "300"
+  TMPDIR: <HOST_PATH>/cse291-ctf/cache/tmp
+arms:
+  - {name: single,        config: config/a6000/q7b.yaml, segment_calls: 30, max_segments: 1, carry: none}
+  - {name: retry,         config: config/a6000/q7b.yaml, segment_calls: 10, carry: none}
+  - {name: memory_note,   config: config/a6000/q7b.yaml, segment_calls: 10, carry: summary}
+  - {name: memory_record, config: config/a6000/q7b.yaml, segment_calls: 10, carry: facts}
+  - {name: memory_both,   config: config/a6000/q7b.yaml, segment_calls: 10, carry: hybrid}
+  - {name: record_flags_only, config: config/a6000/q7b.yaml, segment_calls: 10, carry: facts_nocmds}
+  - {name: retry_lessons,       config: config/a6000/q7b_lessons.yaml, segment_calls: 10, carry: none}
+  - {name: memory_both_lessons, config: config/a6000/q7b_lessons.yaml, segment_calls: 10, carry: hybrid}
+  - {name: retry_lessons_others, config: config/a6000/q7b_lessons_others.yaml, segment_calls: 10, carry: none}
+  - {name: retry_cases_others,  config: config/a6000/q7b_cases_others.yaml, segment_calls: 10, carry: none}
+  - {name: memory_both_lessons_others, config: config/a6000/q7b_lessons_others.yaml, segment_calls: 10, carry: hybrid}
