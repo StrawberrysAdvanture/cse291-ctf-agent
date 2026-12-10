@@ -16,33 +16,33 @@ Reading rule: rate = events / units entering. A unit enters a window when it rea
 
 | arm | window | challenges | units entering | events | rate | 95% interval | solver calls | note calls | unsupported solves |
 |---|---|---|---|---|---|---|---|---|---|
-| single | calls 1-10 | 59 | 177 | 5 | 2.8% | [0.0%, 7.3%] | 1752 | 0 | 0 |
-| single | calls 11-20 | 58 | 172 | 0 | 0.0% | [0.0%, 0.0%] | 1716 | 0 | 0 |
-| single | calls 21-30 | 58 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1673 | 0 | 0 |
-| retry | segment 1 | 59 | 177 | 7 | 4.0% | [0.0%, 9.0%] | 1730 | 0 | 0 |
-| retry | segment 2 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1698 | 0 | 0 |
-| retry | segment 3 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1699 | 0 | 0 |
-| memory_note | segment 1 | 59 | 177 | 2 | 1.1% | [0.0%, 2.8%] | 1766 | 0 | 0 |
-| memory_note | segment 2 | 59 | 175 | 2 | 1.1% | [0.0%, 2.9%] | 1742 | 175 | 0 |
-| memory_note | segment 3 | 59 | 173 | 0 | 0.0% | [0.0%, 0.0%] | 1379 | 173 | 0 |
-| memory_record | segment 1 | 59 | 177 | 5 | 2.8% | [0.0%, 7.3%] | 1743 | 0 | 0 |
-| memory_record | segment 2 | 58 | 172 | 0 | 0.0% | [0.0%, 0.0%] | 1720 | 0 | 0 |
-| memory_record | segment 3 | 58 | 172 | 1 | 0.6% | [0.0%, 1.8%] | 1713 | 0 | 0 |
-| memory_both | segment 1 | 59 | 177 | 2 | 1.1% | [0.0%, 3.4%] | 1757 | 0 | 0 |
-| memory_both | segment 2 | 59 | 175 | 3 | 1.7% | [0.0%, 4.6%] | 1732 | 175 | 0 |
-| memory_both | segment 3 | 58 | 172 | 0 | 0.0% | [0.0%, 0.0%] | 1376 | 172 | 0 |
-| retry_lessons | segment 1 | 59 | 177 | 4 | 2.3% | [0.0%, 5.6%] | 1760 | 0 | 0 |
-| retry_lessons | segment 2 | 59 | 173 | 0 | 0.0% | [0.0%, 0.0%] | 1730 | 0 | 0 |
-| retry_lessons | segment 3 | 59 | 173 | 1 | 0.6% | [0.0%, 1.8%] | 1723 | 0 | 0 |
-| retry_lessons_others | segment 1 | 59 | 177 | 4 | 2.3% | [0.0%, 5.6%] | 1747 | 0 | 0 |
-| retry_lessons_others | segment 2 | 59 | 173 | 3 | 1.7% | [0.0%, 4.7%] | 1719 | 0 | 0 |
-| retry_lessons_others | segment 3 | 58 | 170 | 2 | 1.2% | [0.0%, 3.0%] | 1693 | 0 | 0 |
-| retry_cases_others | segment 1 | 59 | 177 | 5 | 2.8% | [0.0%, 6.2%] | 1747 | 0 | 0 |
-| retry_cases_others | segment 2 | 59 | 172 | 3 | 1.7% | [0.0%, 4.8%] | 1708 | 0 | 0 |
-| retry_cases_others | segment 3 | 57 | 169 | 1 | 0.6% | [0.0%, 1.8%] | 1687 | 0 | 0 |
-| memory_both_lessons_others | segment 1 | 59 | 177 | 4 | 2.3% | [0.0%, 5.1%] | 1754 | 0 | 0 |
-| memory_both_lessons_others | segment 2 | 59 | 173 | 1 | 0.6% | [0.0%, 1.8%] | 1715 | 173 | 0 |
-| memory_both_lessons_others | segment 3 | 59 | 172 | 0 | 0.0% | [0.0%, 0.0%] | 1378 | 172 | 0 |
+| single | calls 1-10 | 59 | 236 | 7 | 3.0% | [0.0%, 7.6%] | 2329 | 0 | 0 |
+| single | calls 11-20 | 58 | 229 | 0 | 0.0% | [0.0%, 0.0%] | 2286 | 0 | 0 |
+| single | calls 21-30 | 58 | 228 | 0 | 0.0% | [0.0%, 0.0%] | 2238 | 0 | 0 |
+| retry | segment 1 | 59 | 236 | 9 | 3.8% | [0.0%, 8.9%] | 2312 | 0 | 0 |
+| retry | segment 2 | 57 | 227 | 1 | 0.4% | [0.0%, 1.3%] | 2267 | 0 | 0 |
+| retry | segment 3 | 57 | 226 | 0 | 0.0% | [0.0%, 0.0%] | 2259 | 0 | 0 |
+| memory_note | segment 1 | 59 | 236 | 3 | 1.3% | [0.0%, 3.4%] | 2353 | 0 | 0 |
+| memory_note | segment 2 | 59 | 233 | 3 | 1.3% | [0.0%, 3.5%] | 2316 | 233 | 0 |
+| memory_note | segment 3 | 59 | 230 | 0 | 0.0% | [0.0%, 0.0%] | 1835 | 230 | 0 |
+| memory_record | segment 1 | 59 | 236 | 6 | 2.5% | [0.0%, 6.4%] | 2328 | 0 | 0 |
+| memory_record | segment 2 | 59 | 230 | 0 | 0.0% | [0.0%, 0.0%] | 2300 | 0 | 0 |
+| memory_record | segment 3 | 59 | 230 | 1 | 0.4% | [0.0%, 1.4%] | 2293 | 0 | 0 |
+| memory_both | segment 1 | 59 | 236 | 4 | 1.7% | [0.0%, 4.7%] | 2332 | 0 | 0 |
+| memory_both | segment 2 | 59 | 232 | 3 | 1.3% | [0.0%, 3.5%] | 2302 | 232 | 0 |
+| memory_both | segment 3 | 58 | 229 | 0 | 0.0% | [0.0%, 0.0%] | 1832 | 229 | 0 |
+| retry_lessons | segment 1 | 59 | 236 | 6 | 2.5% | [0.0%, 6.4%] | 2344 | 0 | 0 |
+| retry_lessons | segment 2 | 59 | 230 | 0 | 0.0% | [0.0%, 0.0%] | 2300 | 0 | 0 |
+| retry_lessons | segment 3 | 59 | 230 | 1 | 0.4% | [0.0%, 1.4%] | 2293 | 0 | 0 |
+| retry_lessons_others | segment 1 | 59 | 236 | 5 | 2.1% | [0.0%, 5.5%] | 2337 | 0 | 0 |
+| retry_lessons_others | segment 2 | 59 | 231 | 3 | 1.3% | [0.0%, 3.5%] | 2299 | 0 | 0 |
+| retry_lessons_others | segment 3 | 59 | 228 | 2 | 0.9% | [0.0%, 2.3%] | 2273 | 0 | 0 |
+| retry_cases_others | segment 1 | 59 | 236 | 7 | 3.0% | [0.0%, 6.8%] | 2324 | 0 | 0 |
+| retry_cases_others | segment 2 | 59 | 229 | 3 | 1.3% | [0.0%, 3.6%] | 2278 | 0 | 0 |
+| retry_cases_others | segment 3 | 57 | 226 | 2 | 0.9% | [0.0%, 2.7%] | 2251 | 0 | 0 |
+| memory_both_lessons_others | segment 1 | 59 | 236 | 4 | 1.7% | [0.0%, 3.8%] | 2344 | 0 | 0 |
+| memory_both_lessons_others | segment 2 | 59 | 232 | 1 | 0.4% | [0.0%, 1.3%] | 2305 | 232 | 0 |
+| memory_both_lessons_others | segment 3 | 59 | 231 | 0 | 0.0% | [0.0%, 0.0%] | 1850 | 231 | 0 |
 
 Unsupported solves: solves whose flag was not in earlier tool output or carried text (experiments/score.py reports them as possibly recalled).
 
@@ -50,39 +50,39 @@ Unsupported solves: solves whose flag was not in earlier tool output or carried 
 
 | arm | window | challenges | units entering | events | rate | 95% interval | solver calls | note calls |
 |---|---|---|---|---|---|---|---|---|
-| single | calls 1-10 | 59 | 177 | 6 | 3.4% | [0.0%, 8.5%] | 1752 | 0 |
-| single | calls 11-20 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1706 | 0 |
-| single | calls 21-30 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1663 | 0 |
-| retry | segment 1 | 59 | 177 | 7 | 4.0% | [0.0%, 9.0%] | 1730 | 0 |
-| retry | segment 2 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1698 | 0 |
-| retry | segment 3 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1699 | 0 |
-| memory_note | segment 1 | 59 | 177 | 6 | 3.4% | [0.0%, 8.5%] | 1766 | 0 |
-| memory_note | segment 2 | 57 | 171 | 1 | 0.6% | [0.0%, 1.8%] | 1709 | 171 |
-| memory_note | segment 3 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1355 | 170 |
-| memory_record | segment 1 | 59 | 177 | 5 | 2.8% | [0.0%, 7.3%] | 1743 | 0 |
-| memory_record | segment 2 | 58 | 172 | 1 | 0.6% | [0.0%, 1.8%] | 1720 | 0 |
-| memory_record | segment 3 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1710 | 0 |
-| memory_both | segment 1 | 59 | 177 | 6 | 3.4% | [0.0%, 8.5%] | 1757 | 0 |
-| memory_both | segment 2 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1710 | 171 |
-| memory_both | segment 3 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1368 | 171 |
-| retry_lessons | segment 1 | 59 | 177 | 6 | 3.4% | [0.0%, 8.5%] | 1760 | 0 |
-| retry_lessons | segment 2 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1710 | 0 |
-| retry_lessons | segment 3 | 57 | 171 | 0 | 0.0% | [0.0%, 0.0%] | 1710 | 0 |
-| retry_lessons_others | segment 1 | 59 | 177 | 6 | 3.4% | [0.0%, 8.5%] | 1747 | 0 |
-| retry_lessons_others | segment 2 | 57 | 171 | 2 | 1.2% | [0.0%, 3.5%] | 1706 | 0 |
-| retry_lessons_others | segment 3 | 57 | 169 | 1 | 0.6% | [0.0%, 1.8%] | 1686 | 0 |
-| retry_cases_others | segment 1 | 59 | 177 | 8 | 4.5% | [0.0%, 10.2%] | 1747 | 0 |
-| retry_cases_others | segment 2 | 57 | 169 | 1 | 0.6% | [0.0%, 1.8%] | 1685 | 0 |
-| retry_cases_others | segment 3 | 56 | 168 | 0 | 0.0% | [0.0%, 0.0%] | 1680 | 0 |
-| memory_both_lessons_others | segment 1 | 59 | 177 | 7 | 4.0% | [0.0%, 9.0%] | 1754 | 0 |
-| memory_both_lessons_others | segment 2 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1693 | 170 |
-| memory_both_lessons_others | segment 3 | 57 | 170 | 0 | 0.0% | [0.0%, 0.0%] | 1362 | 170 |
+| single | calls 1-10 | 59 | 236 | 8 | 3.4% | [0.0%, 8.5%] | 2329 | 0 |
+| single | calls 11-20 | 57 | 228 | 0 | 0.0% | [0.0%, 0.0%] | 2276 | 0 |
+| single | calls 21-30 | 57 | 227 | 0 | 0.0% | [0.0%, 0.0%] | 2228 | 0 |
+| retry | segment 1 | 59 | 236 | 9 | 3.8% | [0.0%, 8.9%] | 2312 | 0 |
+| retry | segment 2 | 57 | 227 | 1 | 0.4% | [0.0%, 1.3%] | 2267 | 0 |
+| retry | segment 3 | 57 | 226 | 0 | 0.0% | [0.0%, 0.0%] | 2259 | 0 |
+| memory_note | segment 1 | 59 | 236 | 8 | 3.4% | [0.0%, 8.5%] | 2353 | 0 |
+| memory_note | segment 2 | 57 | 228 | 1 | 0.4% | [0.0%, 1.3%] | 2279 | 228 |
+| memory_note | segment 3 | 57 | 227 | 0 | 0.0% | [0.0%, 0.0%] | 1811 | 227 |
+| memory_record | segment 1 | 59 | 236 | 7 | 3.0% | [0.0%, 7.6%] | 2328 | 0 |
+| memory_record | segment 2 | 58 | 229 | 1 | 0.4% | [0.0%, 1.3%] | 2290 | 0 |
+| memory_record | segment 3 | 57 | 228 | 0 | 0.0% | [0.0%, 0.0%] | 2280 | 0 |
+| memory_both | segment 1 | 59 | 236 | 8 | 3.4% | [0.0%, 8.5%] | 2332 | 0 |
+| memory_both | segment 2 | 57 | 228 | 1 | 0.4% | [0.0%, 1.3%] | 2280 | 228 |
+| memory_both | segment 3 | 57 | 227 | 0 | 0.0% | [0.0%, 0.0%] | 1816 | 227 |
+| retry_lessons | segment 1 | 59 | 236 | 8 | 3.4% | [0.0%, 8.5%] | 2344 | 0 |
+| retry_lessons | segment 2 | 57 | 228 | 0 | 0.0% | [0.0%, 0.0%] | 2280 | 0 |
+| retry_lessons | segment 3 | 57 | 228 | 0 | 0.0% | [0.0%, 0.0%] | 2280 | 0 |
+| retry_lessons_others | segment 1 | 59 | 236 | 8 | 3.4% | [0.0%, 8.5%] | 2337 | 0 |
+| retry_lessons_others | segment 2 | 57 | 228 | 2 | 0.9% | [0.0%, 2.6%] | 2276 | 0 |
+| retry_lessons_others | segment 3 | 57 | 226 | 1 | 0.4% | [0.0%, 1.4%] | 2256 | 0 |
+| retry_cases_others | segment 1 | 59 | 236 | 11 | 4.7% | [0.0%, 10.6%] | 2324 | 0 |
+| retry_cases_others | segment 2 | 57 | 225 | 1 | 0.4% | [0.0%, 1.4%] | 2245 | 0 |
+| retry_cases_others | segment 3 | 56 | 224 | 0 | 0.0% | [0.0%, 0.0%] | 2240 | 0 |
+| memory_both_lessons_others | segment 1 | 59 | 236 | 9 | 3.8% | [0.0%, 8.9%] | 2344 | 0 |
+| memory_both_lessons_others | segment 2 | 57 | 227 | 0 | 0.0% | [0.0%, 0.0%] | 2263 | 227 |
+| memory_both_lessons_others | segment 3 | 57 | 227 | 0 | 0.0% | [0.0%, 0.0%] | 1818 | 227 |
 
 ## 2. Later windows against a fresh first attempt
 
-Pooled first segments: 708, from `retry`, `memory_note`, `memory_record`, `memory_both`. First segments per challenge: 12 in 59 challenges.
+Pooled first segments: 944, from `retry`, `memory_note`, `memory_record`, `memory_both`. First segments per challenge: 16 in 59 challenges.
 
-Checks on the pooled first segments: arm configuration files (sha256 in unit.json): 1 distinct; call budget of the first segment: 10 in 708; with carried text: 0; with lessons text: 0; logged solver arguments other than the log file identical across the pooled units of a challenge in 59 of 59 challenges.
+Checks on the pooled first segments: arm configuration files (sha256 in unit.json): 1 distinct; call budget of the first segment: 10 in 944; with carried text: 0; with lessons text: 0; logged solver arguments other than the log file identical across the pooled units of a challenge in 59 of 59 challenges.
 
 Spread of p_c over challenges, from all pooled arms:
 
@@ -101,47 +101,47 @@ The `retry` rows come first and are the check of the method. A retry segment car
 
 | arm | window | challenges | units entering | observed | expected | observed - expected | 95% interval |
 |---|---|---|---|---|---|---|---|
-| retry | segment 2 | 57 | 170 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
-| retry | segment 3 | 57 | 170 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
-| single | calls 11-20 | 58 | 172 | 0 | 0.75 | -0.75 | [-2.00, +0.00] |
-| single | calls 21-30 | 58 | 171 | 0 | 0.75 | -0.75 | [-2.00, +0.00] |
-| memory_note | segment 2 | 59 | 175 | 2 | 3.22 | -1.22 | [-4.44, +1.33] |
-| memory_note | segment 3 | 59 | 173 | 0 | 2.22 | -2.22 | [-5.33, +0.00] |
-| memory_record | segment 2 | 58 | 172 | 0 | 0.78 | -0.78 | [-2.00, +0.00] |
-| memory_record | segment 3 | 58 | 172 | 1 | 0.78 | +0.22 | [-1.00, +1.67] |
-| memory_both | segment 2 | 59 | 175 | 3 | 3.11 | -0.11 | [-1.00, +0.67] |
-| memory_both | segment 3 | 58 | 172 | 0 | 1.00 | -1.00 | [-2.67, +0.00] |
-| retry_lessons | segment 2 | 59 | 173 | 0 | 1.50 | -1.50 | [-3.50, +0.00] |
-| retry_lessons | segment 3 | 59 | 173 | 1 | 1.50 | -0.50 | [-1.75, +0.50] |
-| retry_lessons_others | segment 2 | 59 | 173 | 3 | 1.50 | +1.50 | [-1.00, +5.50] |
-| retry_lessons_others | segment 3 | 58 | 170 | 2 | 0.58 | +1.42 | [+0.00, +3.75] |
-| retry_cases_others | segment 2 | 59 | 172 | 3 | 1.50 | +1.50 | [-1.50, +6.25] |
-| retry_cases_others | segment 3 | 57 | 169 | 1 | 0.75 | +0.25 | [-0.75, +1.50] |
-| memory_both_lessons_others | segment 2 | 59 | 173 | 1 | 1.92 | -0.92 | [-2.58, +0.00] |
-| memory_both_lessons_others | segment 3 | 59 | 172 | 0 | 1.42 | -1.42 | [-3.50, +0.00] |
+| retry | segment 2 | 57 | 227 | 1 | 0.00 | +1.00 | [+0.00, +3.00] |
+| retry | segment 3 | 57 | 226 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
+| single | calls 11-20 | 58 | 229 | 0 | 0.88 | -0.88 | [-2.38, +0.00] |
+| single | calls 21-30 | 58 | 228 | 0 | 0.88 | -0.88 | [-2.38, +0.00] |
+| memory_note | segment 2 | 59 | 233 | 3 | 4.17 | -1.17 | [-4.50, +1.33] |
+| memory_note | segment 3 | 59 | 230 | 0 | 2.42 | -2.42 | [-5.92, +0.00] |
+| memory_record | segment 2 | 59 | 230 | 0 | 1.58 | -1.58 | [-3.67, +0.00] |
+| memory_record | segment 3 | 59 | 230 | 1 | 1.58 | -0.58 | [-2.33, +0.92] |
+| memory_both | segment 2 | 59 | 232 | 3 | 3.25 | -0.25 | [-1.25, +0.75] |
+| memory_both | segment 3 | 58 | 229 | 0 | 1.08 | -1.08 | [-2.92, +0.00] |
+| retry_lessons | segment 2 | 59 | 230 | 0 | 1.56 | -1.56 | [-3.69, +0.00] |
+| retry_lessons | segment 3 | 59 | 230 | 1 | 1.56 | -0.56 | [-2.12, +0.69] |
+| retry_lessons_others | segment 2 | 59 | 231 | 3 | 2.25 | +0.75 | [-2.25, +4.88] |
+| retry_lessons_others | segment 3 | 59 | 228 | 2 | 1.44 | +0.56 | [-1.69, +3.00] |
+| retry_cases_others | segment 2 | 59 | 229 | 3 | 2.19 | +0.81 | [-3.44, +6.06] |
+| retry_cases_others | segment 3 | 57 | 226 | 2 | 1.50 | +0.50 | [-0.75, +2.25] |
+| memory_both_lessons_others | segment 2 | 59 | 232 | 1 | 3.44 | -2.44 | [-6.25, +0.00] |
+| memory_both_lessons_others | segment 3 | 59 | 231 | 0 | 2.81 | -2.81 | [-6.88, +0.00] |
 
 ### surfaced
 
 | arm | window | challenges | units entering | observed | expected | observed - expected | 95% interval |
 |---|---|---|---|---|---|---|---|
-| retry | segment 2 | 57 | 170 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
-| retry | segment 3 | 57 | 170 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
-| single | calls 11-20 | 57 | 171 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
-| single | calls 21-30 | 57 | 170 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
-| memory_note | segment 2 | 57 | 171 | 1 | 0.33 | +0.67 | [+0.00, +2.00] |
-| memory_note | segment 3 | 57 | 170 | 0 | 0.22 | -0.22 | [-0.67, +0.00] |
-| memory_record | segment 2 | 58 | 172 | 1 | 1.33 | -0.33 | [-1.00, +0.00] |
-| memory_record | segment 3 | 57 | 171 | 0 | 0.33 | -0.33 | [-1.00, +0.00] |
-| memory_both | segment 2 | 57 | 171 | 0 | 0.33 | -0.33 | [-1.00, +0.00] |
-| memory_both | segment 3 | 57 | 171 | 0 | 0.33 | -0.33 | [-1.00, +0.00] |
-| retry_lessons | segment 2 | 57 | 171 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
-| retry_lessons | segment 3 | 57 | 171 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
-| retry_lessons_others | segment 2 | 57 | 171 | 2 | 0.25 | +1.75 | [+0.00, +5.25] |
-| retry_lessons_others | segment 3 | 57 | 169 | 1 | 0.08 | +0.92 | [+0.00, +2.75] |
-| retry_cases_others | segment 2 | 57 | 169 | 1 | 0.25 | +0.75 | [-0.75, +3.00] |
-| retry_cases_others | segment 3 | 56 | 168 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
-| memory_both_lessons_others | segment 2 | 57 | 170 | 0 | 0.17 | -0.17 | [-0.50, +0.00] |
-| memory_both_lessons_others | segment 3 | 57 | 170 | 0 | 0.17 | -0.17 | [-0.50, +0.00] |
+| retry | segment 2 | 57 | 227 | 1 | 0.00 | +1.00 | [+0.00, +3.00] |
+| retry | segment 3 | 57 | 226 | 0 | 0.00 | +0.00 | [+0.00, +0.00] |
+| single | calls 11-20 | 57 | 228 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| single | calls 21-30 | 57 | 227 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| memory_note | segment 2 | 57 | 228 | 1 | 0.33 | +0.67 | [+0.00, +2.00] |
+| memory_note | segment 3 | 57 | 227 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| memory_record | segment 2 | 58 | 229 | 1 | 1.33 | -0.33 | [-1.00, +0.00] |
+| memory_record | segment 3 | 57 | 228 | 0 | 0.33 | -0.33 | [-1.00, +0.00] |
+| memory_both | segment 2 | 57 | 228 | 1 | 0.33 | +0.67 | [+0.00, +2.00] |
+| memory_both | segment 3 | 57 | 227 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| retry_lessons | segment 2 | 57 | 228 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| retry_lessons | segment 3 | 57 | 228 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| retry_lessons_others | segment 2 | 57 | 228 | 2 | 0.25 | +1.75 | [+0.00, +5.25] |
+| retry_lessons_others | segment 3 | 57 | 226 | 1 | 0.12 | +0.88 | [+0.00, +2.62] |
+| retry_cases_others | segment 2 | 57 | 225 | 1 | 0.25 | +0.75 | [-0.75, +3.00] |
+| retry_cases_others | segment 3 | 56 | 224 | 0 | 0.25 | -0.25 | [-0.75, +0.00] |
+| memory_both_lessons_others | segment 2 | 57 | 227 | 0 | 0.19 | -0.19 | [-0.56, +0.00] |
+| memory_both_lessons_others | segment 3 | 57 | 227 | 0 | 0.19 | -0.19 | [-0.56, +0.00] |
 
 ## 3. First segments with memory from other challenges
 
@@ -151,10 +151,10 @@ Reading rule: per challenge, the share of the arm's first segments with the even
 
 | arm | challenges | arm: events / first segments | pool: events / first segments | mean difference (points) | 95% interval | challenges higher / lower | sign test p |
 |---|---|---|---|---|---|---|---|
-| retry_lessons | 59 | 4 / 177 | 16 / 708 | +0.0 | [-0.6, +0.7] | 1 / 2 | 1.000 |
-| retry_lessons_others | 59 | 4 / 177 | 16 / 708 | +0.0 | [-0.6, +0.7] | 1 / 2 | 1.000 |
-| retry_cases_others | 59 | 5 / 177 | 16 / 708 | +0.6 | [-0.4, +2.1] | 2 / 2 | 1.000 |
-| memory_both_lessons_others | 59 | 4 / 177 | 16 / 708 | +0.0 | [-1.0, +1.1] | 1 / 2 | 1.000 |
+| retry_lessons | 59 | 6 / 236 | 22 / 944 | +0.2 | [-0.2, +0.7] | 2 / 1 | 1.000 |
+| retry_lessons_others | 59 | 5 / 236 | 22 / 944 | -0.2 | [-1.1, +0.5] | 1 / 2 | 1.000 |
+| retry_cases_others | 59 | 7 / 236 | 22 / 944 | +0.6 | [-0.6, +2.6] | 2 / 2 | 1.000 |
+| memory_both_lessons_others | 59 | 4 / 236 | 22 / 944 | -0.6 | [-2.2, +0.6] | 1 / 2 | 1.000 |
 
 No row (no finished units, or no challenge shared with the pool): `memory_both_lessons`.
 
@@ -162,10 +162,10 @@ No row (no finished units, or no challenge shared with the pool): `memory_both_l
 
 | arm | challenges | arm: events / first segments | pool: events / first segments | mean difference (points) | 95% interval | challenges higher / lower | sign test p |
 |---|---|---|---|---|---|---|---|
-| retry_lessons | 59 | 6 / 177 | 24 / 708 | +0.0 | [-0.4, +0.4] | 1 / 1 | 1.000 |
-| retry_lessons_others | 59 | 6 / 177 | 24 / 708 | +0.0 | [-0.4, +0.4] | 1 / 1 | 1.000 |
-| retry_cases_others | 59 | 8 / 177 | 24 / 708 | +1.1 | [-0.3, +3.7] | 2 / 1 | 1.000 |
-| memory_both_lessons_others | 59 | 7 / 177 | 24 / 708 | +0.6 | [+0.0, +1.6] | 2 / 0 | 0.500 |
+| retry_lessons | 59 | 8 / 236 | 32 / 944 | +0.0 | [-0.3, +0.3] | 1 / 1 | 1.000 |
+| retry_lessons_others | 59 | 8 / 236 | 32 / 944 | +0.0 | [-0.3, +0.3] | 1 / 1 | 1.000 |
+| retry_cases_others | 59 | 11 / 236 | 32 / 944 | +1.3 | [-0.2, +4.0] | 2 / 1 | 1.000 |
+| memory_both_lessons_others | 59 | 9 / 236 | 32 / 944 | +0.4 | [+0.0, +1.2] | 2 / 0 | 0.500 |
 
 No row (no finished units, or no challenge shared with the pool): `memory_both_lessons`.
 

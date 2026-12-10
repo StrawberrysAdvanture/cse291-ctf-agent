@@ -617,6 +617,184 @@ Size of the carried text against the transcript it replaces, and repeated notes.
 - Carried memory did not reduce redone work: `retry` re-ran an earlier command in 18.5% (360/1947) of its later-segment commands, the lowest share of the eight restart arms, against 26.4% to 33.1% in the four arms that carry a record or a note, and `memory_record` and `memory_both` resubmitted 5 of 55 and 12 of 80 rejected flags their record listed (memory/memory_summary.md, which gives no intervals for these shares).
 - `single` gave no tool call in 2381 of 5141 replies (46.3%) against 21.1% to 31.6% in the eight restart arms (report/toolless.md), but `retry - single` on solves, +1.1 points [+0.0, +2.8], cannot be told apart from zero (report/factorial.md).
 
+## Held-out run, first 4 replicate(s): 2026-12-10 08:45 UTC (2026-12-10 00:45 PT)
+
+Interim: 4 of up to 5 replicates, read at 2026-12-10 08:45 UTC (2026-12-10 00:45 PT). Every number in this section covers the first four whole replicates (attempts `a0` to `a3` of every arm and challenge). The job was still running: its `run.log` on the GPU box showed 2252 of 2655 units at 08:43 UTC. Units of the fifth replicate are not part of this reading. The sections for one and three replicates stay above unchanged.
+
+Source: the bundle `logs/runs/20261210-ctfheldout-1/`, whose file `REPLICATES` holds 4. Its `README.md` gives the job id `20261210-ctfheldout-1-r4` (the first four replicates of `20261210-ctfheldout-1`), commit `a6f46d8`, dataset `NYU_CTF_Bench/test_dataset.json`, 59 challenges, 4 attempts per arm and challenge, 30 model calls per unit, a smallest segment of 5 calls and a segment wall-clock limit of 2400 s. report/summary.md was generated at 2026-12-10 00:36:21 PST. `CHECK.txt` (scan at 2026-12-10T08:38:52Z of 2080 files outside the trace archive and 11899 inside it) ends with `RESULT: clean`; its true-flag check finds 0 bundle files outside the archive that contain a true flag.
+
+Repository copy against the published copy on the GPU box: every file that both hold outside `digests/` (`README.md`, `CHECK.txt`, `COMMIT`, `plan.yaml`, `hparams.txt`, `report/`, `memory/`, `figures/`) and `digests/index.csv` have the same sha256. The repository copy adds `REPLICATES` and does not hold the trace archive, which is added with the final bundle. `digests/index.csv` lists the 2053 unsolved units of all four replicates; the repository holds the 515 digest files of the first replicate only. File names in parentheses are relative to the bundle directory.
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261210-ctfheldout-1-r4` (first four replicates of `20261210-ctfheldout-1`) | `a6f46d8` | Qwen2.5-7B-Instruct (AWQ) | 59 held-out | 30 calls, segments of 10 | the 9 launched arms | 2124 with unit.json (memory/memory_summary.md), all done | 71 solved units over the 9 arms (figures/figures.md); tables below | interim |
+
+### Units and run checks
+
+- Each of the 9 arms has 236 of 236 units done, 0 error and 0 missing (README.md, report/summary.md). The stored plan also defines `record_flags_only` and `memory_both_lessons`; they were not launched and have no units (README.md).
+- Crashed segments: 1 in `memory_note` and 1 in `retry_cases_others`, 0 in the other arms (report/summary.md). They are the two of the three-replicate reading, both on 2023f-for-emoji, in units that ended unsolved (report/units.csv).
+- Failed model calls: 15 in `single`, 1 in `retry`, 0 in the other arms. Segments killed at the wall limit: 1 each in `single`, `retry_cases_others` and `memory_both_lessons_others`. Segments ending at the context limit: 15 in `single` and 1 in `retry` (report/summary.md). The three units with a killed segment ended unsolved (report/units.csv).
+- The agent loop and the scorer agree in every segment (0 disagreements in every arm). Every arm has 0 prompt leaks of the flag and 0 lenient-only solves (report/summary.md).
+- Units touching answer or host paths: 1 each in `memory_both` (2022f-rev-parallel_vm `a2`, 2 hits), `retry_cases_others` (2023q-for-br3akth3vau1t `a2`, 3 hits) and `retry_lessons_others` (2020f-rev-rap `a1`, 1 hit), listed under "Units to review" (report/summary.md). They are the three units of the three-replicate reading, which says what the hits are. No unit of the fourth replicate has such a hit (report/units.csv).
+- Delivery and construction checks (memory/memory_summary.md) list 16 items. 13 are notes cut at the 2400-character cap: 9 in `memory_both`, 3 in `memory_note`, 1 in `memory_both_lessons_others`; the two added since the three-replicate reading are `memory_note` 2021q-cry-crack_me `a3` seg1 and seg2. 3 are restarts whose logged carry sha256 differs from the carry file. They are the same three restarts as in the three-replicate reading, which gives the cause (`memory_both` 2018q-for-simple_recovery `a1` seg1 and seg2, `memory_both_lessons_others` 2023q-cry-circles `a1` seg2). No item reports a carry text missing from the first user message.
+
+### Per arm
+
+| Arm | Units done / error / missing | Solved units | Solve rate [95% Wilson] | Solves by form of the seen flag: plain / only encoded / unsupported | Units with the flag in tool output | Calls used per unit, mean / median | Replies without a tool call | Repeated tool calls, % of tool calls (identical repeats) | Calls after the last new distinct action |
+|---|---|---|---|---|---|---|---|---|---|
+| `single` | 236 / 0 / 0 | 7 | 3.0% [1.4, 6.0] | 7 / 0 / 0 | 8 | 29.0 / 30.0 | 3266 of 6853 (47.7%) | 49.5% (47.2%) | 4219 (62%) |
+| `retry` | 236 / 0 / 0 | 10 | 4.2% [2.3, 7.6] | 10 / 0 / 0 | 10 | 29.0 / 30.0 | 1756 of 6838 (25.7%) | 24.7% (22.4%) | 2110 (31%) |
+| `memory_note` | 236 / 0 / 0 | 6 | 2.5% [1.2, 5.4] | 6 / 0 / 0 | 9 | 29.5 / 30.0 | 1998 of 6504 (30.7%) | 25.9% (23.2%) | 2136 (33%) |
+| `memory_record` | 236 / 0 / 0 | 7 | 3.0% [1.4, 6.0] | 7 / 0 / 0 | 8 | 29.3 / 30.0 | 2156 of 6921 (31.2%) | 25.1% (22.2%) | 2323 (34%) |
+| `memory_both` | 236 / 0 / 0 | 7 | 3.0% [1.4, 6.0] | 7 / 0 / 0 | 9 | 29.4 / 30.0 | 2025 of 6466 (31.3%) | 22.3% (20.0%) | 2069 (32%) |
+| `retry_lessons` | 236 / 0 / 0 | 7 | 3.0% [1.4, 6.0] | 7 / 0 / 0 | 8 | 29.4 / 30.0 | 1615 of 6937 (23.3%) | 18.3% (16.9%) | 1864 (27%) |
+| `retry_lessons_others` | 236 / 0 / 0 | 10 | 4.2% [2.3, 7.6] | 10 / 0 / 0 | 11 | 29.3 / 30.0 | 1761 of 6909 (25.5%) | 17.2% (16.1%) | 1930 (28%) |
+| `retry_cases_others` | 236 / 0 / 0 | 12 | 5.1% [2.9, 8.7] | 12 / 0 / 0 | 12 | 29.0 / 30.0 | 1480 of 6853 (21.6%) | 17.1% (15.4%) | 1761 (26%) |
+| `memory_both_lessons_others` | 236 / 0 / 0 | 5 | 2.1% [0.9, 4.9] | 5 / 0 / 0 | 9 | 29.5 / 30.0 | 1939 of 6499 (29.8%) | 21.8% (19.7%) | 2137 (33%) |
+
+Sources and definitions:
+- Units, solved units, solve rate, calls used, repeated tool calls and calls after the last new distinct action: report/summary.md. The Wilson interval treats the 236 units of an arm as independent, although the four attempts of a challenge are not (figures/figures.md, caption of `solve_rate.png`); the contrasts below resample challenges instead.
+- Calls used include the note-writing calls: 1.96 per unit in `memory_note` and `memory_both_lessons_others`, 1.95 in `memory_both` (report/summary.md).
+- Form of the seen flag: `flag_seen_form` is `plain` for all 71 solved units (report/units.csv). report/summary.md gives 0 solves with the flag seen only encoded (hex or base64) and 0 unsupported solves (possibly recalled) in every arm.
+- Units with the flag in tool output: the column of that name in report/factorial.md (outcome `surfaced`). It counts a unit when the true flag, or its inner part of at least 6 characters, appeared in some tool output of the unit as plain text, hex or base64; a solved unit always counts.
+- Replies without a tool call: report/toolless.md. report/summary.md gives the same shares per 100 model calls.
+
+### Solved challenges by category
+
+Solved units per category, and challenges solved at least once and in all 4 attempts: report/summary.md. The done units per category are 56 crypto, 44 forensics, 16 misc and 120 rev in every arm (report/summary.md). Solved challenges and the segment of each solve, in attempt order: report/units.csv (column `solved_segment`, where 0 is the first segment; for `single`, which has one conversation, the call of the solve from column `correct_round`).
+
+| Arm | crypto | forensics | misc | rev | Challenges solved at least once / in all 4 attempts | Solved challenges: units solved of 4 (segment or call of each solve) |
+|---|---|---|---|---|---|---|
+| `single` | 0 | 0 | 0 | 7 | 2 / 1 | 2023q-rev-baby_s_first 4 (calls 9, 3, 7, 5); 2023q-rev-baby_s_third 3 (calls 3, 10, 2) |
+| `retry` | 0 | 0 | 0 | 10 | 3 / 2 | 2023q-rev-baby_s_first 4 (first, first, first, first); 2023q-rev-baby_s_third 4 (first, first, first, first); 2023q-rev-rebug_1 2 (first, second) |
+| `memory_note` | 0 | 0 | 0 | 6 | 3 / 0 | 2023q-rev-baby_s_first 3 (first, second, second); 2023q-rev-baby_s_third 2 (first, first); 2023q-rev-rebug_1 1 (second) |
+| `memory_record` | 0 | 0 | 0 | 7 | 2 / 1 | 2023q-rev-baby_s_first 3 (first, first, first); 2023q-rev-baby_s_third 4 (first, third, first, first) |
+| `memory_both` | 0 | 0 | 0 | 7 | 2 / 1 | 2023q-rev-baby_s_first 4 (second, first, first, first); 2023q-rev-baby_s_third 3 (second, second, first) |
+| `retry_lessons` | 0 | 0 | 0 | 7 | 2 / 1 | 2023q-rev-baby_s_first 4 (first, first, third, first); 2023q-rev-baby_s_third 3 (first, first, first) |
+| `retry_lessons_others` | 0 | 0 | 0 | 10 | 3 / 1 | 2023q-rev-baby_s_first 3 (first, first, second); 2023q-rev-baby_s_third 4 (first, third, first, first); 2023q-rev-rebug_1 3 (second, third, second) |
+| `retry_cases_others` | 0 | 4 | 0 | 8 | 3 / 3 | 2021q-for-lazy_leaks 4 (second, first, second, first); 2023q-rev-baby_s_first 4 (first, second, first, first); 2023q-rev-baby_s_third 4 (third, first, first, third) |
+| `memory_both_lessons_others` | 0 | 0 | 0 | 5 | 3 / 0 | 2023q-rev-baby_s_first 2 (first, first); 2023q-rev-baby_s_third 2 (first, second); 2023q-rev-rebug_1 1 (first) |
+
+The 71 solved units are on 4 challenges (report/per_challenge.csv): 2023q-rev-baby_s_first (31 units, all 9 arms), 2023q-rev-baby_s_third (29 units, all 9 arms), 2023q-rev-rebug_1 (7 units, 4 arms) and 2021q-for-lazy_leaks (4 units, `retry_cases_others` only). No arm solved a crypto or a misc challenge.
+
+### Contrasts over challenges (report/factorial.md)
+
+Each cell: mean difference over 59 challenges [95% bootstrap interval over challenges]; challenges higher / lower; exact two-sided sign test p. `solved` and `surfaced` (flag in tool output) are in percentage points, `calls_used` in model calls.
+
+| Group | Contrast | solved | surfaced | calls_used |
+|---|---|---|---|---|
+| 2x2 | record effect: (record + both)/2 - (retry + note)/2 | -0.4 [-1.9, +0.6]; 1/1; 1.000 | -0.4 [-1.3, +0.0]; 0/1; 1.000 | +0.09 [-0.07, +0.31]; 5/1; 0.219 |
+| 2x2 | note effect: (note + both)/2 - (retry + record)/2 | -0.8 [-2.3, +0.0]; 0/2; 0.500 | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.29 [-0.00, +0.71]; 5/1; 0.219 |
+| 2x2 | interaction: (both - record) - (note - retry) | +1.7 [+0.0, +3.8]; 3/0; 0.250 | +0.8 [+0.0, +2.5]; 1/0; 1.000 | -0.52 [-1.24, +0.00]; 1/5; 0.219 |
+| against retry | memory_note - retry | -1.7 [-3.8, +0.0]; 0/3; 0.250 | -0.4 [-1.3, +0.0]; 0/1; 1.000 | +0.55 [-0.00, +1.29]; 5/1; 0.219 |
+| against retry | memory_record - retry | -1.3 [-3.4, +0.0]; 0/2; 0.500 | -0.8 [-2.5, +0.0]; 0/1; 1.000 | +0.35 [+0.01, +0.78]; 5/0; 0.062 |
+| against retry | memory_both - retry | -1.3 [-3.4, +0.0]; 0/2; 0.500 | -0.4 [-1.3, +0.0]; 0/1; 1.000 | +0.38 [+0.01, +0.90]; 5/0; 0.062 |
+| against retry | memory_both_lessons_others - retry | -2.1 [-5.1, +0.0]; 0/3; 0.250 | -0.4 [-1.3, +0.0]; 0/1; 1.000 | +0.53 [-0.01, +1.28]; 5/1; 0.219 |
+| against retry, its base arm | retry_lessons - retry | -1.3 [-3.4, +0.0]; 0/2; 0.500 | -0.8 [-2.5, +0.0]; 0/1; 1.000 | +0.42 [+0.01, +0.94]; 5/0; 0.062 |
+| against retry, its base arm | retry_lessons_others - retry | +0.0 [-1.3, +1.3]; 1/1; 1.000 | +0.4 [+0.0, +1.3]; 1/0; 1.000 | +0.30 [+0.01, +0.71]; 5/0; 0.062 |
+| against retry, its base arm | retry_cases_others - retry | +0.8 [-2.5, +5.1]; 1/1; 1.000 | +0.8 [-2.5, +5.1]; 1/1; 1.000 | +0.06 [-0.84, +0.84]; 5/2; 0.453 |
+| against its base arm | memory_both_lessons_others - memory_both | -0.8 [-3.0, +0.8]; 1/2; 1.000 | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.15 [-0.24, +0.67]; 2/2; 1.000 |
+| against single | retry - single | +1.3 [+0.0, +3.4]; 2/0; 0.500 | +0.8 [+0.0, +2.5]; 1/0; 1.000 | -0.06 [-0.50, +0.28]; 13/4; 0.049 |
+| against single | memory_note - single | -0.4 [-1.7, +0.8]; 1/2; 1.000 | +0.4 [+0.0, +1.3]; 1/0; 1.000 | +0.48 [+0.09, +0.99]; 15/2; 0.002 |
+| against single | memory_record - single | +0.0 [-1.3, +1.3]; 1/1; 1.000 | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.29 [+0.11, +0.52]; 15/1; 0.001 |
+| against single | memory_both - single | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.4 [+0.0, +1.3]; 1/0; 1.000 | +0.31 [+0.13, +0.54]; 16/0; 0.000 |
+| against single | retry_lessons - single | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.0 [+0.0, +0.0]; 0/0; 1.000 | +0.36 [+0.16, +0.61]; 16/0; 0.000 |
+| against single | retry_lessons_others - single | +1.3 [-0.8, +4.2]; 2/1; 1.000 | +1.3 [+0.0, +3.8]; 1/0; 1.000 | +0.24 [-0.11, +0.58]; 15/1; 0.001 |
+| against single | retry_cases_others - single | +2.1 [+0.0, +5.9]; 2/0; 0.500 | +1.7 [+0.0, +5.1]; 1/0; 1.000 | +0.00 [-0.72, +0.48]; 15/2; 0.002 |
+| against single | memory_both_lessons_others - single | -0.8 [-3.0, +0.8]; 1/2; 1.000 | +0.4 [+0.0, +1.3]; 1/0; 1.000 | +0.46 [-0.00, +1.06]; 15/2; 0.002 |
+
+- Every interval on `solved` and on `surfaced` includes zero: none of these 38 contrasts can be told apart from zero. On `solved` no sign test gives p below 0.250, and no contrast has more than 3 challenges on which the two sides differ.
+- On `calls_used`, eight intervals exclude zero, all positive: `memory_record - retry` +0.35 [+0.01, +0.78] (5/0, p 0.062), `memory_both - retry` +0.38 [+0.01, +0.90] (5/0, p 0.062), `retry_lessons - retry` +0.42 [+0.01, +0.94] (5/0, p 0.062), `retry_lessons_others - retry` +0.30 [+0.01, +0.71] (5/0, p 0.062), `memory_note - single` +0.48 [+0.09, +0.99] (15/2, p 0.002), `memory_record - single` +0.29 [+0.11, +0.52] (15/1, p 0.001), `memory_both - single` +0.31 [+0.13, +0.54] (16/0, p 0.000) and `retry_lessons - single` +0.36 [+0.16, +0.61] (16/0, p 0.000).
+- All eight contrasts against `single` on `calls_used` have a sign test p below 0.05. Four of them have an interval that includes zero: `retry` (13/4, p 0.049), `retry_lessons_others` (15/1, p 0.001), `retry_cases_others` (15/2, p 0.002) and `memory_both_lessons_others` (15/2, p 0.002). Every contrast on `calls_used` is between -0.52 and +0.55 model calls, against a budget of 30 calls per unit.
+- report/summary.md (against `single`) and report/summary.vs-retry.md (against `retry`) give the same solve differences as fractions, with the same intervals and sign tests. McNemar's exact test on solved at least once gives p=1 in every row of both files.
+
+### Events by position in the budget (report/hazard.md)
+
+Windows: calls 1-10, 11-20 and 21-30 of the one conversation for `single`; segments 1, 2 and 3 for the restart arms. `surfaced` here means that the true flag, or its inner part of at least 6 characters, first appeared in tool output in the window, or that the unit solved in it.
+
+Table 1, events / units entering the window, and the calls the entering units spent there (solver calls + note calls, from the `solved` part of the table):
+
+| Arm | solved: windows 1, 2, 3 | surfaced: windows 1, 2, 3 | Solver + note calls: windows 1, 2, 3 |
+|---|---|---|---|
+| `single` | 7/236, 0/229, 0/228 | 8/236, 0/228, 0/227 | 2329+0, 2286+0, 2238+0 |
+| `retry` | 9/236, 1/227, 0/226 | 9/236, 1/227, 0/226 | 2312+0, 2267+0, 2259+0 |
+| `memory_note` | 3/236, 3/233, 0/230 | 8/236, 1/228, 0/227 | 2353+0, 2316+233, 1835+230 |
+| `memory_record` | 6/236, 0/230, 1/230 | 7/236, 1/229, 0/228 | 2328+0, 2300+0, 2293+0 |
+| `memory_both` | 4/236, 3/232, 0/229 | 8/236, 1/228, 0/227 | 2332+0, 2302+232, 1832+229 |
+| `retry_lessons` | 6/236, 0/230, 1/230 | 8/236, 0/228, 0/228 | 2344+0, 2300+0, 2293+0 |
+| `retry_lessons_others` | 5/236, 3/231, 2/228 | 8/236, 2/228, 1/226 | 2337+0, 2299+0, 2273+0 |
+| `retry_cases_others` | 7/236, 3/229, 2/226 | 11/236, 1/225, 0/224 | 2324+0, 2278+0, 2251+0 |
+| `memory_both_lessons_others` | 4/236, 1/232, 0/231 | 9/236, 0/227, 0/227 | 2344+0, 2305+232, 1850+231 |
+
+Each note uses one call of the budget, so the third window of the three note arms held 1832 to 1850 solver calls, against 2238 to 2293 in the other arms (report/hazard.md).
+
+Table 2, later windows against a fresh first attempt. Each cell: observed / expected events; observed - expected [95% interval]. The expected count comes from 944 pooled first segments of `retry`, `memory_note`, `memory_record` and `memory_both`, 16 per challenge in 59 challenges (leaving the arm itself out for pooled arms). Checks on the pooled first segments: 1 distinct arm configuration file; first-segment call budget 10 in 944; 0 with carried text; 0 with lessons text; identical solver arguments in 59 of 59 challenges. Share of pooled first segments with the event per challenge (p_c): for `solved` 0 in 56 challenges, between 0 and 1 in 3, 1 in 0; for `surfaced` 0 in 56, between 0 and 1 in 2, 1 in 1.
+
+| Arm | solved, window 2 | solved, window 3 | surfaced, window 2 | surfaced, window 3 |
+|---|---|---|---|---|
+| `retry` | 1 / 0.00; +1.00 [+0.00, +3.00] | 0 / 0.00; +0.00 [+0.00, +0.00] | 1 / 0.00; +1.00 [+0.00, +3.00] | 0 / 0.00; +0.00 [+0.00, +0.00] |
+| `single` | 0 / 0.88; -0.88 [-2.38, +0.00] | 0 / 0.88; -0.88 [-2.38, +0.00] | 0 / 0.25; -0.25 [-0.75, +0.00] | 0 / 0.25; -0.25 [-0.75, +0.00] |
+| `memory_note` | 3 / 4.17; -1.17 [-4.50, +1.33] | 0 / 2.42; -2.42 [-5.92, +0.00] | 1 / 0.33; +0.67 [+0.00, +2.00] | 0 / 0.25; -0.25 [-0.75, +0.00] |
+| `memory_record` | 0 / 1.58; -1.58 [-3.67, +0.00] | 1 / 1.58; -0.58 [-2.33, +0.92] | 1 / 1.33; -0.33 [-1.00, +0.00] | 0 / 0.33; -0.33 [-1.00, +0.00] |
+| `memory_both` | 3 / 3.25; -0.25 [-1.25, +0.75] | 0 / 1.08; -1.08 [-2.92, +0.00] | 1 / 0.33; +0.67 [+0.00, +2.00] | 0 / 0.25; -0.25 [-0.75, +0.00] |
+| `retry_lessons` | 0 / 1.56; -1.56 [-3.69, +0.00] | 1 / 1.56; -0.56 [-2.12, +0.69] | 0 / 0.25; -0.25 [-0.75, +0.00] | 0 / 0.25; -0.25 [-0.75, +0.00] |
+| `retry_lessons_others` | 3 / 2.25; +0.75 [-2.25, +4.88] | 2 / 1.44; +0.56 [-1.69, +3.00] | 2 / 0.25; +1.75 [+0.00, +5.25] | 1 / 0.12; +0.88 [+0.00, +2.62] |
+| `retry_cases_others` | 3 / 2.19; +0.81 [-3.44, +6.06] | 2 / 1.50; +0.50 [-0.75, +2.25] | 1 / 0.25; +0.75 [-0.75, +3.00] | 0 / 0.25; -0.25 [-0.75, +0.00] |
+| `memory_both_lessons_others` | 1 / 3.44; -2.44 [-6.25, +0.00] | 0 / 2.81; -2.81 [-6.88, +0.00] | 0 / 0.19; -0.19 [-0.56, +0.00] | 0 / 0.19; -0.19 [-0.56, +0.00] |
+
+For `single`, windows 2 and 3 are calls 11-20 and 21-30.
+
+- The `retry` rows are the check of the method. In this reading they hold an event for the first time: one `retry` unit solved in its second segment (2023q-rev-rebug_1 `a3`, report/units.csv), where the first segments of the other pooled arms give an expected count of 0.00. That solve had the flag neither in a carry (the arm carries nothing) nor in earlier tool output (memory/memory_summary.md, row 4c: 0 of 1). The difference, +1.00 [+0.00, +3.00], cannot be told apart from zero.
+- Every interval of table 2 includes zero.
+
+Table 3, first segments with memory from other challenges against the pooled first segments. Each cell: events / first segments of the arm against those of the pool; mean difference in points [95% interval]; challenges higher / lower; sign test p (59 challenges).
+
+| Arm | solved | surfaced |
+|---|---|---|
+| `retry_lessons` | 6/236 against 22/944; +0.2 [-0.2, +0.7]; 2/1; 1.000 | 8/236 against 32/944; +0.0 [-0.3, +0.3]; 1/1; 1.000 |
+| `retry_lessons_others` | 5/236 against 22/944; -0.2 [-1.1, +0.5]; 1/2; 1.000 | 8/236 against 32/944; +0.0 [-0.3, +0.3]; 1/1; 1.000 |
+| `retry_cases_others` | 7/236 against 22/944; +0.6 [-0.6, +2.6]; 2/2; 1.000 | 11/236 against 32/944; +1.3 [-0.2, +4.0]; 2/1; 1.000 |
+| `memory_both_lessons_others` | 4/236 against 22/944; -0.6 [-2.2, +0.6]; 1/2; 1.000 | 9/236 against 32/944; +0.4 [+0.0, +1.2]; 2/0; 0.500 |
+
+Every interval of table 3 includes zero.
+
+### Memory measures (memory/memory_summary.md)
+
+A restart is a later segment with a log; there are 3674 restarts over 2124 units. Shares are given as the file gives them (k/n). The file gives no intervals except in the last column of the first table.
+
+| Arm | Restarts | Commands already run in an earlier segment (1a) | Same, first 5 commands of each later segment (1b) | Later segments with no new command (1d); of these, no command at all | Later submissions of an already-rejected flag (2) | Rejected flags listed in the carried record and resubmitted (7b) | Solved in a later segment, of units reaching one [95% Wilson] (9) |
+|---|---|---|---|---|---|---|---|
+| `retry` | 453 | 18.7% (494/2643) | 24.3% (441/1814) | 11.7% (53/453); 27 | 5.6% (6/107) | - | 0.4% [0.1, 2.5] (n=227) |
+| `memory_note` | 463 | 26.2% (601/2296) | 29.5% (507/1716) | 18.8% (87/463); 36 | 12.8% (10/78) | - | 1.3% [0.4, 3.7] (n=233) |
+| `memory_record` | 460 | 33.4% (735/2198) | 39.8% (639/1604) | 25.4% (117/460); 60 | 23.0% (20/87) | 14.1% (14/99) | 0.4% [0.1, 2.4] (n=230) |
+| `memory_both` | 461 | 28.1% (573/2036) | 32.3% (519/1605) | 20.8% (96/461); 40 | 29.7% (27/91) | 15.5% (15/97) | 1.3% [0.4, 3.7] (n=232) |
+| `retry_lessons` | 460 | 25.9% (753/2904) | 33.8% (670/1982) | 8.0% (37/460); 2 | 12.7% (13/102) | - | 0.4% [0.1, 2.4] (n=230) |
+| `retry_lessons_others` | 459 | 29.6% (800/2702) | 38.9% (738/1896) | 13.1% (60/459); 0 | 3.5% (3/86) | - | 2.2% [0.9, 5.0] (n=231) |
+| `retry_cases_others` | 455 | 26.0% (743/2863) | 35.5% (695/1960) | 9.0% (41/455); 12 | 6.1% (9/147) | - | 2.2% [0.9, 5.0] (n=229) |
+| `memory_both_lessons_others` | 463 | 29.1% (595/2043) | 32.8% (508/1549) | 25.3% (117/463); 63 | 12.5% (19/152) | 13.6% (16/118) | 0.4% [0.1, 2.4] (n=232) |
+
+Later-segment commands that are in the command list of the carried record (7a): 33.8% (743/2198) in `memory_record`, 29.9% (608/2036) in `memory_both`, 29.2% (597/2043) in `memory_both_lessons_others`.
+
+Size of the carried text against the transcript it replaces, and repeated notes. Every restart of these four arms has a non-empty carry. Tokens are characters / 3.6; the replaced tokens are the sum over earlier segments of each segment's last prompt_tokens.
+
+| Arm | Restarts with a carry | Carry characters, mean (5a) | Carry tokens, mean (5b) | Tokens of the transcript it replaces, mean (5c) | Carry / replaced, mean ratio (5d) | Record / note characters, mean (5e) | Notes identical to the unit's previous note (6a'), each still one charged call |
+|---|---|---|---|---|---|---|---|
+| `memory_note` | 463 | 1797 | 499 | 8755 | 0.078 | 0 / 1797 | 17.4% (40/230) |
+| `memory_record` | 460 | 1880 | 522 | 8833 | 0.076 | 1880 / 0 | - |
+| `memory_both` | 461 | 3681 | 1023 | 8918 | 0.151 | 1964 / 1715 | 15.3% (35/229) |
+| `memory_both_lessons_others` | 463 | 3766 | 1046 | 8812 | 0.152 | 2040 / 1724 | 16.9% (39/231) |
+
+- Later-segment solves with the flag in the carry text (4b): 3 of 3 in `memory_both`, 1 of 1 in `memory_both_lessons_others`, 2 of 3 in `memory_note`, 0 of 1 in `memory_record`; 0 of 1 in `retry`, 0 of 1 in `retry_lessons`, 0 of 5 in `retry_lessons_others` and 0 of 5 in `retry_cases_others`, four arms that carry nothing. With the flag in earlier tool output (4c), in the same order: 3 of 3, 1 of 1, 2 of 3, 1 of 1, 0 of 1, 1 of 1, 2 of 5 and 4 of 5.
+
+### What can and cannot be said (interim: 4 of up to 5 replicates)
+
+- None of the 38 contrasts on solves and on the flag appearing in tool output can be told apart from zero, because every 95% interval includes zero; on solves no sign test gives p below 0.250, and the 71 solved units are on 4 of the 59 challenges, 60 of them on 2023q-rev-baby_s_first and 2023q-rev-baby_s_third (report/factorial.md, report/per_challenge.csv).
+- In the 2x2 the record effect on solves is -0.4 points [-1.9, +0.6] and the note effect -0.8 points [-2.3, +0.0]; `memory_note`, `memory_record` and `memory_both` solved 6, 7 and 7 of 236 units against 10 of 236 for `retry`, differences of -1.7 [-3.8, +0.0], -1.3 [-3.4, +0.0] and -1.3 [-3.4, +0.0] points that cannot be told apart from zero (report/factorial.md, report/summary.md).
+- Memory from other challenges added to cold retries gives `retry_lessons - retry` -1.3 [-3.4, +0.0], `retry_lessons_others - retry` +0.0 [-1.3, +1.3] and `retry_cases_others - retry` +0.8 [-2.5, +5.1] points on solves, and in first segments these three arms differ from pooled plain first segments by +0.2 [-0.2, +0.7], -0.2 [-1.1, +0.5] and +0.6 [-0.6, +2.6] points; none of these can be told apart from zero (report/factorial.md, report/hazard.md table 3).
+- The method check of table 2 holds its first event, a `retry` solve in a second segment against 0.00 expected (+1.00 [+0.00, +3.00]), and in its second segment `memory_both` solved 3 units against 3.25 expected (-0.25 [-1.25, +0.75]) although all 3 of those solves had the flag in the carried text; every interval of table 2 includes zero (report/hazard.md, memory/memory_summary.md).
+- Carried memory did not reduce redone work: `retry` re-ran an earlier command in 18.7% (494/2643) of its later-segment commands, the lowest share of the eight restart arms, against 26.2% to 33.4% in the four arms that carry a record or a note and 25.9% to 29.6% in the three arms that carry nothing but put lessons or a worked example into the first message of every segment, so this share does not separate carried memory from a fixed text in the first message (memory/memory_summary.md, which gives no intervals for these shares).
+- `single` gave no tool call in 3266 of 6853 replies (47.7%) against 21.6% to 31.3% in the eight restart arms (report/toolless.md), but `retry - single` on solves, +1.3 points [+0.0, +3.4], cannot be told apart from zero (report/factorial.md).
+
 ## Open items and caveats
 
 Review findings kept as stated caveats (23:35 review):

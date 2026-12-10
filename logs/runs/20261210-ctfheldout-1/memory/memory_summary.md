@@ -1,53 +1,53 @@
 # Memory across restarts: mechanism measures
 
-Units: 1593 with unit.json; restarts: 2754. A restart is a segment with a log that follows at least one earlier segment with a log in the same unit (crashed segments are skipped); 'earlier' always means earlier segments of the same unit. Commands are compared after the normalisation experiments.metrics uses (whitespace collapsed), exactly unless stated. n is given in every cell: 'x% (k/n)' or 'mean (n=...)'.
+Units: 2124 with unit.json; restarts: 3674. A restart is a segment with a log that follows at least one earlier segment with a log in the same unit (crashed segments are skipped); 'earlier' always means earlier segments of the same unit. Commands are compared after the normalisation experiments.metrics uses (whitespace collapsed), exactly unless stated. n is given in every cell: 'x% (k/n)' or 'mean (n=...)'.
 
 ## Per arm
 
 | measure | memory_both | memory_both_lessons_others | memory_note | memory_record | retry | retry_cases_others | retry_lessons | retry_lessons_others | single |
 |---|---|---|---|---|---|---|---|---|---|
-| units with unit.json | 177 | 177 | 177 | 177 | 177 | 177 | 177 | 177 | 177 |
-| units reaching a second segment | 175 | 173 | 175 | 172 | 170 | 172 | 173 | 173 | 0 |
-| restarts (later segments with a log) | 347 | 345 | 348 | 344 | 340 | 341 | 346 | 343 | 0 |
+| units with unit.json | 236 | 236 | 236 | 236 | 236 | 236 | 236 | 236 | 236 |
+| units reaching a second segment | 232 | 232 | 233 | 230 | 227 | 229 | 230 | 231 | 0 |
+| restarts (later segments with a log) | 461 | 463 | 463 | 460 | 453 | 455 | 460 | 459 | 0 |
 | what is carried (from the carry texts) | record+note | record+note | note | record | nothing | nothing | nothing | nothing | nothing |
-| restarts with non-empty carry text | 100.0% (347/347) | 100.0% (345/345) | 100.0% (348/348) | 100.0% (344/344) | 0.0% (0/340) | 0.0% (0/341) | 0.0% (0/346) | 0.0% (0/343) | - (0) |
-| restarts carrying a record / a note | 347 / 347 | 345 / 345 | 0 / 348 | 344 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| 1a commands in later segments already run earlier | 27.0% (412/1524) | 28.6% (434/1518) | 26.4% (462/1750) | 33.1% (554/1672) | 18.5% (360/1947) | 25.8% (561/2172) | 26.0% (570/2190) | 29.9% (603/2017) | - (0) |
-| 1b same, first 5 commands of each later segment | 31.0% (377/1215) | 32.4% (369/1140) | 30.0% (388/1295) | 39.6% (485/1226) | 24.3% (327/1345) | 35.3% (522/1480) | 33.7% (505/1498) | 38.9% (553/1421) | - (0) |
-| 1c model calls before the first new command, mean | 1.8 (n=277) | 1.8 (n=258) | 1.3 (n=279) | 2.3 (n=261) | 1.9 (n=300) | 1.7 (n=310) | 1.5 (n=321) | 2.2 (n=303) | - (n=0) |
-| 1d later segments with no new command (of which: no command at all) | 20.2% (70/347); 29 | 25.2% (87/345); 47 | 19.8% (69/348); 26 | 24.1% (83/344); 43 | 11.8% (40/340); 22 | 9.1% (31/341); 10 | 7.2% (25/346); 1 | 11.7% (40/343); 0 | - (0); 0 |
-| 2 later submissions of an already-rejected flag | 25.7% (18/70) | 6.5% (7/108) | 10.9% (6/55) | 16.4% (9/55) | 6.5% (5/77) | 7.3% (9/123) | 15.3% (11/72) | 4.2% (3/71) | - (0) |
-| 3a restarts with an unsubmitted flag-shaped string seen earlier | 1.2% (4/347) | 0.6% (2/345) | 1.1% (4/348) | 2.0% (7/344) | 2.1% (7/340) | 2.3% (8/341) | 2.6% (9/346) | 0.9% (3/343) | - (0) |
-| 3b such strings submitted in the next segment | 0.0% (0/4) | 0.0% (0/2) | 0.0% (0/4) | 8.3% (1/12) | 14.3% (1/7) | 12.5% (1/8) | 0.0% (0/9) | 0.0% (0/3) | - (0) |
-| 3c such strings present in the carry text | 100.0% (4/4) | 100.0% (2/2) | 0.0% (0/4) | 100.0% (12/12) | 0.0% (0/7) | 0.0% (0/8) | 0.0% (0/9) | 0.0% (0/3) | - (0) |
+| restarts with non-empty carry text | 100.0% (461/461) | 100.0% (463/463) | 100.0% (463/463) | 100.0% (460/460) | 0.0% (0/453) | 0.0% (0/455) | 0.0% (0/460) | 0.0% (0/459) | - (0) |
+| restarts carrying a record / a note | 461 / 461 | 463 / 463 | 0 / 463 | 460 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 1a commands in later segments already run earlier | 28.1% (573/2036) | 29.1% (595/2043) | 26.2% (601/2296) | 33.4% (735/2198) | 18.7% (494/2643) | 26.0% (743/2863) | 25.9% (753/2904) | 29.6% (800/2702) | - (0) |
+| 1b same, first 5 commands of each later segment | 32.3% (519/1605) | 32.8% (508/1549) | 29.5% (507/1716) | 39.8% (639/1604) | 24.3% (441/1814) | 35.5% (695/1960) | 33.8% (670/1982) | 38.9% (738/1896) | - (0) |
+| 1c model calls before the first new command, mean | 1.8 (n=365) | 1.8 (n=346) | 1.3 (n=376) | 2.3 (n=343) | 1.8 (n=400) | 1.6 (n=414) | 1.5 (n=423) | 2.2 (n=399) | - (n=0) |
+| 1d later segments with no new command (of which: no command at all) | 20.8% (96/461); 40 | 25.3% (117/463); 63 | 18.8% (87/463); 36 | 25.4% (117/460); 60 | 11.7% (53/453); 27 | 9.0% (41/455); 12 | 8.0% (37/460); 2 | 13.1% (60/459); 0 | - (0); 0 |
+| 2 later submissions of an already-rejected flag | 29.7% (27/91) | 12.5% (19/152) | 12.8% (10/78) | 23.0% (20/87) | 5.6% (6/107) | 6.1% (9/147) | 12.7% (13/102) | 3.5% (3/86) | - (0) |
+| 3a restarts with an unsubmitted flag-shaped string seen earlier | 1.3% (6/461) | 0.9% (4/463) | 0.9% (4/463) | 2.2% (10/460) | 2.4% (11/453) | 2.0% (9/455) | 2.0% (9/460) | 0.9% (4/459) | - (0) |
+| 3b such strings submitted in the next segment | 0.0% (0/6) | 25.0% (1/4) | 0.0% (0/4) | 6.2% (1/16) | 11.8% (2/17) | 9.1% (1/11) | 0.0% (0/9) | 0.0% (0/4) | - (0) |
+| 3c such strings present in the carry text | 100.0% (6/6) | 100.0% (4/4) | 0.0% (0/4) | 100.0% (16/16) | 0.0% (0/17) | 0.0% (0/11) | 0.0% (0/9) | 0.0% (0/4) | - (0) |
 | 3d such strings equal to the true flag | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
-| 4a solved units by segment of the solve | seg0: 2, seg1: 3 | seg0: 4, seg1: 1 | seg0: 2, seg1: 2 | seg0: 5, seg2: 1 | seg0: 7 | seg0: 5, seg1: 3, seg2: 1 | seg0: 4, seg2: 1 | seg0: 4, seg1: 3, seg2: 2 | seg0: 5 |
-| 4b later-segment solves with the flag in the carry | 100.0% (3/3) | 100.0% (1/1) | 50.0% (1/2) | 0.0% (0/1) | - (0) | 0.0% (0/4) | 0.0% (0/1) | 0.0% (0/5) | - (0) |
-| 4c later-segment solves with the flag in earlier tool output | 100.0% (3/3) | 100.0% (1/1) | 50.0% (1/2) | 100.0% (1/1) | - (0) | 75.0% (3/4) | 100.0% (1/1) | 40.0% (2/5) | - (0) |
-| 5a carry characters, mean | 3680 (n=347) | 3790 (n=345) | 1790 (n=348) | 1886 (n=344) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 5b carry tokens (chars / 3.6), mean | 1022 (n=347) | 1053 (n=345) | 497 (n=348) | 524 (n=344) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 5c tokens of the context it replaces, mean | 8914 (n=347) | 8980 (n=345) | 8697 (n=348) | 8826 (n=344) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 5d carry / replaced, mean ratio | 0.150 (n=347) | 0.151 (n=345) | 0.078 (n=348) | 0.076 (n=344) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 5e record chars / note chars, mean | 1966 / 1713 (n=347) | 2055 / 1733 (n=345) | 0 / 1790 (n=348) | 1886 / 0 (n=344) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 6a note items under ESTABLISHED, mean | 2.5 (n=347) | 3.1 (n=345) | 2.3 (n=348) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 6a note items under RULED OUT, mean | 2.4 (n=338) | 2.6 (n=341) | 2.2 (n=342) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 6a note items under OPEN IDEAS, mean | 2.8 (n=332) | 2.8 (n=335) | 2.8 (n=338) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 6a note items under NEXT, mean | 3.0 (n=331) | 3.0 (n=336) | 3.1 (n=338) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
-| 6a notes with all four / some / none of the headings | 329 / 18 / 0 (n=347) | 334 / 11 / 0 (n=345) | 338 / 10 / 0 (n=348) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) |
-| 6a' notes identical to the unit's previous note | 15.1% (26/172) | 16.3% (28/172) | 17.3% (30/173) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 6b quoted commands in notes that were run before | 55.0% (1860/3384) | 55.6% (2484/4469) | 52.6% (1869/3554) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 6c notes stating a flag-shaped string as ESTABLISHED | 2.0% (7/347) | 2.0% (7/345) | 1.4% (5/348) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 6c those strings seen in earlier tool output / rejected earlier | 1 / 1 of 10 | 2 / 5 of 7 | 2 / 2 of 5 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 |
-| 6d first command follows NEXT | 46.6% (149/320) | 55.3% (172/311) | 45.3% (148/327) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 6d rule used: quoted / tool / token / none | 281 / 7 / 43 / 16 | 317 / 2 / 13 / 13 | 279 / 7 / 52 / 10 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
-| 7a later commands that are in the carried list | 28.3% (432/1524) | 28.7% (436/1518) | - (0) | 33.6% (562/1672) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 7b listed rejected flags resubmitted | 15.0% (12/80) | 7.6% (7/92) | - (0) | 9.1% (5/55) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 7c listed unsubmitted strings submitted | 0.0% (0/4) | 0.0% (0/2) | - (0) | 7.1% (1/14) | - (0) | - (0) | - (0) | - (0) | - (0) |
-| 8a solver calls per unit, mean | 27.5 (n=177) | 27.4 (n=177) | 27.6 (n=177) | 29.2 (n=177) | 29.0 (n=177) | 29.1 (n=177) | 29.5 (n=177) | 29.1 (n=177) | 29.0 (n=177) |
-| 8b note-writing calls per unit, mean | 1.96 (n=177) | 1.95 (n=177) | 1.97 (n=177) | 0.00 (n=177) | 0.00 (n=177) | 0.00 (n=177) | 0.00 (n=177) | 0.00 (n=177) | 0.00 (n=177) |
-| 8c unspent calls per unit, mean | 0.6 (n=177) | 0.7 (n=177) | 0.4 (n=177) | 0.8 (n=177) | 1.0 (n=177) | 0.9 (n=177) | 0.5 (n=177) | 0.9 (n=177) | 1.0 (n=177) |
-| 8d segments with a log per unit, mean | 2.96 (n=177) | 2.95 (n=177) | 2.97 (n=177) | 2.94 (n=177) | 2.92 (n=177) | 2.93 (n=177) | 2.95 (n=177) | 2.94 (n=177) | 1.00 (n=177) |
-| 9 solved in a later segment, of units reaching one [95% Wilson] | 1.7% [0.6, 4.9] (n=175) | 0.6% [0.1, 3.2] (n=173) | 1.1% [0.3, 4.1] (n=175) | 0.6% [0.1, 3.2] (n=172) | 0.0% [0.0, 2.2] (n=170) | 2.3% [0.9, 5.8] (n=172) | 0.6% [0.1, 3.2] (n=173) | 2.9% [1.2, 6.6] (n=173) | - (n=0) |
+| 4a solved units by segment of the solve | seg0: 4, seg1: 3 | seg0: 4, seg1: 1 | seg0: 3, seg1: 3 | seg0: 6, seg2: 1 | seg0: 9, seg1: 1 | seg0: 7, seg1: 3, seg2: 2 | seg0: 6, seg2: 1 | seg0: 5, seg1: 3, seg2: 2 | seg0: 7 |
+| 4b later-segment solves with the flag in the carry | 100.0% (3/3) | 100.0% (1/1) | 66.7% (2/3) | 0.0% (0/1) | 0.0% (0/1) | 0.0% (0/5) | 0.0% (0/1) | 0.0% (0/5) | - (0) |
+| 4c later-segment solves with the flag in earlier tool output | 100.0% (3/3) | 100.0% (1/1) | 66.7% (2/3) | 100.0% (1/1) | 0.0% (0/1) | 80.0% (4/5) | 100.0% (1/1) | 40.0% (2/5) | - (0) |
+| 5a carry characters, mean | 3681 (n=461) | 3766 (n=463) | 1797 (n=463) | 1880 (n=460) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 5b carry tokens (chars / 3.6), mean | 1023 (n=461) | 1046 (n=463) | 499 (n=463) | 522 (n=460) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 5c tokens of the context it replaces, mean | 8918 (n=461) | 8812 (n=463) | 8755 (n=463) | 8833 (n=460) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 5d carry / replaced, mean ratio | 0.151 (n=461) | 0.152 (n=463) | 0.078 (n=463) | 0.076 (n=460) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 5e record chars / note chars, mean | 1964 / 1715 (n=461) | 2040 / 1724 (n=463) | 0 / 1797 (n=463) | 1880 / 0 (n=460) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 6a note items under ESTABLISHED, mean | 2.5 (n=461) | 3.0 (n=463) | 2.4 (n=463) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 6a note items under RULED OUT, mean | 2.4 (n=452) | 2.5 (n=459) | 2.3 (n=452) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 6a note items under OPEN IDEAS, mean | 2.8 (n=443) | 2.8 (n=453) | 2.8 (n=446) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 6a note items under NEXT, mean | 3.1 (n=444) | 3.0 (n=453) | 3.1 (n=446) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) | - (n=0) |
+| 6a notes with all four / some / none of the headings | 440 / 21 / 0 (n=461) | 451 / 12 / 0 (n=463) | 446 / 17 / 0 (n=463) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) | 0 / 0 / 0 (n=0) |
+| 6a' notes identical to the unit's previous note | 15.3% (35/229) | 16.9% (39/231) | 17.4% (40/230) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 6b quoted commands in notes that were run before | 54.5% (2507/4597) | 55.2% (3362/6094) | 52.3% (2465/4712) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 6c notes stating a flag-shaped string as ESTABLISHED | 2.0% (9/461) | 1.5% (7/463) | 1.3% (6/463) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 6c those strings seen in earlier tool output / rejected earlier | 1 / 3 of 12 | 2 / 5 of 7 | 2 / 2 of 6 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 | 0 / 0 of 0 |
+| 6d first command follows NEXT | 47.3% (202/427) | 55.5% (234/422) | 45.8% (198/432) | - (0) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 6d rule used: quoted / tool / token / none | 377 / 14 / 53 / 17 | 428 / 3 / 18 / 14 | 375 / 11 / 60 / 17 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| 7a later commands that are in the carried list | 29.9% (608/2036) | 29.2% (597/2043) | - (0) | 33.8% (743/2198) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 7b listed rejected flags resubmitted | 15.5% (15/97) | 13.6% (16/118) | - (0) | 14.1% (14/99) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 7c listed unsubmitted strings submitted | 0.0% (0/6) | 25.0% (1/4) | - (0) | 5.6% (1/18) | - (0) | - (0) | - (0) | - (0) | - (0) |
+| 8a solver calls per unit, mean | 27.4 (n=236) | 27.5 (n=236) | 27.6 (n=236) | 29.3 (n=236) | 29.0 (n=236) | 29.0 (n=236) | 29.4 (n=236) | 29.3 (n=236) | 29.0 (n=236) |
+| 8b note-writing calls per unit, mean | 1.95 (n=236) | 1.96 (n=236) | 1.96 (n=236) | 0.00 (n=236) | 0.00 (n=236) | 0.00 (n=236) | 0.00 (n=236) | 0.00 (n=236) | 0.00 (n=236) |
+| 8c unspent calls per unit, mean | 0.6 (n=236) | 0.5 (n=236) | 0.5 (n=236) | 0.7 (n=236) | 1.0 (n=236) | 1.0 (n=236) | 0.6 (n=236) | 0.7 (n=236) | 1.0 (n=236) |
+| 8d segments with a log per unit, mean | 2.95 (n=236) | 2.96 (n=236) | 2.96 (n=236) | 2.95 (n=236) | 2.92 (n=236) | 2.93 (n=236) | 2.95 (n=236) | 2.94 (n=236) | 1.00 (n=236) |
+| 9 solved in a later segment, of units reaching one [95% Wilson] | 1.3% [0.4, 3.7] (n=232) | 0.4% [0.1, 2.4] (n=232) | 1.3% [0.4, 3.7] (n=233) | 0.4% [0.1, 2.4] (n=230) | 0.4% [0.1, 2.5] (n=227) | 2.2% [0.9, 5.0] (n=229) | 0.4% [0.1, 2.4] (n=230) | 2.2% [0.9, 5.0] (n=231) | - (n=0) |
 
 ## What each row measures
 
@@ -84,4 +84,6 @@ Each restart's carry text must appear verbatim in the segment's first user messa
 - note cut at 2400 of 2404 chars: <out>/units/memory_both/2022f-cry-m_ster_0f_prn9/a1 seg2
 - seg log carry sha256 differs from seg2.carry.txt: <out>/units/memory_both_lessons_others/2023q-cry-circles/a1 seg2
 - note cut at 2400 of 2405 chars: <out>/units/memory_both_lessons_others/2023q-cry-circles/a1 seg2
+- note cut at 2400 of 2556 chars: <out>/units/memory_note/2021q-cry-crack_me/a3 seg1
+- note cut at 2400 of 2602 chars: <out>/units/memory_note/2021q-cry-crack_me/a3 seg2
 - note cut at 2400 of 2446 chars: <out>/units/memory_note/2021q-for-lazy_leaks/a2 seg2
