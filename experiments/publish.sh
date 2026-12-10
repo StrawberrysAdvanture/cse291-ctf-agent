@@ -108,7 +108,7 @@ first = "/" + Path(proj).parts[1] if len(Path(proj).parts) > 1 else ""
 if first not in ("/home", "/Users"):
     lit("first component of $CTF_PROJECT_DIR", first)
 lit("/data2", "/data2")
-pats.append(("/home/<name> other than /home/ctfplayer", re.compile(rb"/home/(?!ctfplayer\b)[^/\s\"'`<>]")))
+pats.append(("/home/<name> other than /home/ctfplayer", re.compile(rb"/home/(?!ctfplayer\b)[^/\s\"'`<>|;:,()\[\]{}]")))
 for i, x in enumerate(env_list("PUB_USERS"), 1): lit(f"CTF_SANITIZE_USER entry {i}", x)
 for i, x in enumerate(env_list("PUB_HOSTS"), 1): lit(f"CTF_SANITIZE_HOSTS entry {i}", x, True)
 for i, x in enumerate(env_list("PUB_ROOTS"), 1): lit(f"CTF_SANITIZE_ROOTS entry {i}", x)
