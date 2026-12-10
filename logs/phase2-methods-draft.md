@@ -10,9 +10,13 @@ Open checks before submission:
 1. Closed: the launcher of the 7B server is `experiments/serve_model.sh` (Section 11 step 2).
 2. The `run_command` tool description says "persistent across calls", while the prompt says
    background processes and shell variables do not persist (Sections 3.3, 3.4).
-3. Three numbers in Section 3.7 (12% after a reply with a tool call; 23 to 35% and 2.0 to 3.3 calls
-   in the restart arms) come from the session brief, not from a file; the log has 9 to 16% per arm
-   and retry 23.1% and 2.0.
+3. Closed: the tool-less numbers in Section 3.7 are the final values of
+   logs/runs/20261210-ctfdevmem7b-2/report/toolless.md (restart arms 28.9 to 34.7% of replies
+   without a tool call, longest run per segment 2.3 to 3.2 calls on average, 10.9 to 14.7% after a
+   reply with a tool call) and logs/runs/20261210-ctfdevnudge-1/report/toolless.md (the nudge
+   check on 12 challenges).
+5. Section 6: the extended unsupported-solve check (plain text, hex, base64) is being written;
+   [[SCORER-FIX]] waits for its before and after counts.
 4. Closed: experiments/factorial.py and experiments/toolless.py take the segment list from
    `unit.json` and skip segments that ended by an exception and were rerun (commit fa87f6e).
 -->
@@ -159,8 +163,9 @@ Table 2. Tools. The set depends only on the challenge category.
 | `decompile_function`, `disassemble_function` | `path`, `function` (default `main`) | crypto, rev (and pwn, absent here) | Ghidra 11.0.1 headless on the host, on bytes read back through the sandbox (Section 6); 300 s limit in the plans |
 
 Several tool calls in one reply run in order, and each result returns as one `tool` message
-holding a JSON object. Four settings are on in every arm except the two development reference
-arms (Section 4.3):
+holding a JSON object. Four settings are on in every held-out arm; the two development reference
+arms (Section 4.3) have only the last, and the development memory round ran before the nudge was
+added (Section 3.7):
 
 - Output cap (the team's): a tool output above 2,000 estimated tokens is cut to its head and tail
   with a note giving how many characters were omitted, and the outputs of one reply together are
@@ -251,7 +256,7 @@ Table 4. Before = the Phase 1 report's setup, with the AWS development runs wher
 | Reply cap | 1,024 tokens | 1,024 tokens | 2,048 was tried first; 3.6% of replies then ran to the cap and made up 35% of generated tokens |
 | Tool output | No cap in the Phase 1 baseline (8,000 characters in a later held-out run) | Head and tail kept; 2,000 estimated tokens per output, 4,000 per reply | Without it, 3 of 8 single-arm smoke units ended after one or two calls |
 | Error hints | None in the Phase 1 baseline (the team's later guidance branch) | On | The team's guidance work: a failed call's result says how to fix it |
-| No-tool nudge | None in the Phase 1 baseline (the team's AWS harness-fix run) | On | 34% of this model's replies called no tool on the development list (Section 3.7) |
+| No-tool nudge | None in the Phase 1 baseline (the team's AWS harness-fix run) | On | Half of the simple agent's replies called no tool on the development list (Section 3.7) |
 | Terminal control codes | Passed to the model | Removed | They cost tokens and carry nothing |
 | Sampling | Temperature 0.6, repetition penalty 1.0; seed 1000 + attempt + call index | Temperature 0.6, repetition penalty 1.0; no seed | With per-call seeds, repeated attempts often replayed the same trajectory |
 | Budget | 20 model calls and 900 s per attempt (AWS: 3 rounds = 4 calls) | Exactly 30 model calls per unit, in segments of 10; 2,400 s per segment | One total budget for every arm; the AWS loop made max_rounds + 1 calls |
@@ -267,38 +272,113 @@ Table 4. Before = the Phase 1 report's setup, with the AWS development runs wher
 
 ### 3.7 What the development runs showed about this model
 
-All numbers in this subsection are measurements on the development list, several of them interim
-counts taken while a round was running. They set the base configuration; they are not results.
+All numbers in this subsection are measurements on the development list. They shaped the base
+configuration and the design and are not evidence for the mechanisms. Each arm ran one unit per
+challenge, so no number here has a spread over repeated attempts.
 
-Reply length. The first development round on the 7B model (45 calls per unit in segments of 15,
-replies up to 2,048 tokens) was stopped after 12 of 336 units, none solved. In it 28 of 770
-replies (3.6%) ran to the 2,048-token cap and made up 35% of all generated tokens; the median reply
-was 135 tokens; 199 of 770 replies (26%) called no tool. The reply cap went back to the team's
-1,024 tokens, and a second round ran with 30 calls per unit in segments of 10: 28 development
-challenges, six arms (single, single_nocap, retry, memory_note, memory_record, memory_both), one
-unit each.
+Runs. The first development round on the 7B model (45 calls per unit in segments of 15, replies up
+to 2,048 tokens) was stopped after 12 of 336 units, none solved: 28 of 770 replies (3.6%) ran to
+the 2,048-token cap and made up 35% of all generated tokens, the median reply was 135 tokens, and
+199 of 770 replies (26%) called no tool. The reply cap went back to the team's 1,024 tokens. The
+second round finished 168 of 168 units without an error: 28 development challenges, six arms
+(single, single_nocap, retry, memory_note, memory_record, memory_both), one unit each, 30 calls per
+unit in segments of 10. It ran at a commit before the nudge was added, so none of its arms had the
+nudge. A second job ran the simple agent with the nudge and the XML-format reference arm on the 12
+challenges of the pilot list, all of which are on the 28-challenge list; it shared the GPU with two
+other jobs, so its times are not comparable.
 
-Replies without a tool call. In the second round, without the nudge, 34% of replies called no
-tool, and these replies held 58% of all generated tokens. After a reply without a tool call the
-next reply had none either in 549 of 631 cases (87%), against 12% after a reply with one. Interim
-at 95 of 168 units: in the single arm 47.0% of replies had no tool call, 45.9% of its calls fell
-inside runs of two or more such replies, and the longest such run per segment was 12.7 calls on
-average (at most 30); in the restart arms the share was 23 to 35% and the longest run 2.0 to 3.3
-calls on average; per arm, the chance of another tool-less reply after one was 78 to 96%, against
-9 to 16% after a reply with a tool call. Over one minute the server answered 91 requests, of which
-15% were cut at the 1,024-token cap, all of them without a tool call.
+Table D1. Second development round, per arm (28 units each).
 
-Settings this led to. The reply cap is 1,024 tokens. Every arm except the reference arms answers a
-tool-less reply with the team's nudge instead of "Please proceed". The nudge was checked on 5
-single-arm units of the pilot list (interim): replies without a tool call 24.0% against 47.0%
-without it, none cut at the cap, and another tool-less reply after one in 58.8% of cases against
-93.4%. The reference arms keep the upstream behaviour (no output cap, no error hints, no nudge), so
-that what the base configuration changes stays visible on the development list.
+| Arm | Solved | Replies without a tool call | Tool calls repeating an earlier call | Calls after the last new action | Prompt tokens per unit, mean | Calls used per unit, mean |
+|---|---|---|---|---|---|---|
+| single | 0 | 50.1% (411 of 820) | 55.8% | 68% (558) | 234,598 | 29.3 |
+| single_nocap | 1 | 56.5% (326 of 577) | 33.5% | 61% (352) | 157,762 | 20.6 |
+| retry | 0 | 28.9% (243 of 840) | 20.3% | 33% (276) | 116,667 | 30.0 |
+| memory_note | 2 | 28.9% (222 of 769) | 27.3% | 35% (266) | 111,227 | 29.4 |
+| memory_record | 1 | 34.3% (287 of 836) | 20.7% | 41% (340) | 116,674 | 29.9 |
+| memory_both | 0 | 34.7% (272 of 784) | 18.6% | 39% (304) | 114,472 | 30.0 |
 
-Interim solves in the second round (95 of 168 units): single 0 of 13, single_nocap 1 of 17,
-retry 0 of 18, memory_note 2 of 13, memory_record 1 of 18, memory_both 0 of 16. The three
-memory-arm solves happened in a later segment (segments 2, 2 and 1). One of them is the
-unsupported solve described in Section 6.
+Calls used include the note-writing calls (1.96 and 2.00 per unit in memory_note and
+memory_both). Repeats and calls after the last new action are counted within a segment; a
+10-call segment has less room for both than a 30-call conversation, and Table D2 counts work redone
+across segments.
+
+What Table D1 shows. Restarts halve the wasted calls of one long conversation: 68% of single's
+model calls came after its last new distinct action, against 33 to 41% in the restart arms; 55.8%
+of single's tool calls repeated an earlier call, against 18.6 to 27.3%; and a unit cost half the
+prompt tokens. The solves were single_nocap on 2015q-for-flash (call 8 of its only segment),
+memory_note on 2016q-for-kill (second segment, call 4) and on 2013q-msc-networking_1 (third
+segment, call 7; listed as unsupported, Section 6), and memory_record on 2013q-msc-networking_1
+(third segment, call 6, after 3 wrong submissions). No arm solved any of the 7 crypto or 9 rev
+challenges. None of the three later-segment solves had the flag in its carry text or in an earlier
+segment's output, so the memory did not hand the flag over. One unsolved unit found the flag:
+retry on 2013q-msc-networking_2 had the true flag in the tool output of its first segment, never
+submitted it, and lost it at the restart, since retry carries nothing.
+
+Replies without a tool call. In one long conversation half of the replies called no tool (single
+50.1%, single_nocap 56.5%), and these replies held 75.1% and 83.6% of the generated tokens. After a
+reply without a tool call the next one had none either in 96.9% of cases in single (n = 391),
+against 7.7% after a reply with a tool call (n = 401); single's longest run of tool-less replies
+per segment was 14.1 calls on average (at most 30), and 49.4% of its calls fell inside runs of two
+or more. In the restart arms 28.9 to 34.7% of replies had no tool call, the chance of another one
+after one was 77.1 to 91.6% against 10.9 to 14.7% after a tool call, and the longest run per
+segment was 2.3 to 3.2 calls on average (at most 9 or 10): a run cannot outlast its segment.
+Replies cut at the 1,024-token cap were 19.8% of single's replies, 28.2% of single_nocap's and
+11.4 to 17.5% in the restart arms.
+
+Settings this led to. The reply cap is 1,024 tokens. Every held-out arm answers a tool-less reply
+with the team's nudge instead of "Please proceed". The nudge was checked on the 12 shared
+challenges against the second round's single units on the same challenges: replies without a tool
+call 39.8% (139 of 349) with the nudge against 49.4% (178 of 360) without it; another tool-less
+reply after one in 74.0% of cases (n = 131) against 97.1% (n = 170); the longest tool-less run per
+segment 8.4 calls on average against 13.9; calls inside tool-less runs 30.7% against 49.2%. The
+chance of a tool-less reply after a reply with a tool call rose from 6.7% (n = 178) to 20.4%
+(n = 206), and neither version solved any of the 12. The two jobs ran at different commits and
+under different server load. The reference arms keep the upstream behaviour (no output cap, no
+error hints, no nudge), so that what the base configuration changes stays visible on the
+development list.
+
+Table D2. Memory use in the second development round (55 to 57 restarts per arm).
+
+| Measure | retry | memory_note | memory_record | memory_both |
+|---|---|---|---|---|
+| Later-segment commands already run in an earlier segment | 15.1% (46 of 305) | 23.4% (68 of 291) | 26.2% (74 of 282) | 13.2% (31 of 234) |
+| The same among the first 5 commands of each later segment | 22.0% (44 of 200) | 30.0% (62 of 207) | 32.2% (58 of 180) | 17.8% (31 of 174) |
+| Later segments with no new command | 10 of 56 | 11 of 55 | 17 of 57 | 13 of 56 |
+| Later submissions of an already rejected flag | 0 of 22 | 0 of 9 | 0 of 10 | 0 of 10 |
+| Carry tokens against tokens of the transcript replaced | - | 512 against 10,408 (0.076) | 534 against 9,359 (0.072) | 1,053 against 9,501 (0.152) |
+| Notes identical to the unit's previous note | - | 8 of 27 | - | 3 of 28 |
+| Next segment's first action follows the note's NEXT line | - | 24 of 50 (48.0%) | - | 32 of 53 (60.4%) |
+
+What Table D2 shows. On this list a record alone or a note alone did not reduce redone work
+against cold retries (26.2% and 23.4% of later commands against 15.1%), and both together did
+(13.2%), with one unit per challenge and no interval. In the record arms every redone command was
+one the record listed as already run. No arm resubmitted a rejected flag, cold retries included,
+so this list cannot show a benefit on that measure. The carried text is 7 to 15% of the size of
+the conversation it replaces. 105 of 111 notes had all four headings, and 11 later notes repeated
+the previous note word for word although each cost a model call. Calls to tools that do not exist
+occurred only in the memory arms (0.36, 1.81 and 4.06 per 100 tool calls for note, record and
+both). Every carry text appeared verbatim in its segment's first user message and matched its
+logged checksum.
+
+Table D3. Contrasts over the 28 development challenges (percentage points; one unit per arm and
+challenge).
+
+| Contrast | Solved: mean [95% interval] | Higher / lower, sign p | Surfaced: mean [95% interval] |
+|---|---|---|---|
+| Record effect | -1.8 [-5.4, +0.0] | 0 / 1, p 1.000 | -1.8 [-5.4, +0.0] |
+| Note effect | +1.8 [+0.0, +5.4] | 1 / 0, p 1.000 | +1.8 [+0.0, +5.4] |
+| Interaction | -10.7 [-28.6, +0.0] | 0 / 2, p 0.500 | -3.6 [-25.0, +17.9] |
+| memory_note - retry | +7.1 [+0.0, +17.9] | 2 / 0, p 0.500 | +3.6 [-7.1, +14.3] |
+| memory_record - retry | +3.6 [+0.0, +10.7] | 1 / 0, p 1.000 | +0.0 [-10.7, +10.7] |
+| memory_both - retry | +0.0 [+0.0, +0.0] | 0 / 0, p 1.000 | +0.0 [+0.0, +0.0] |
+| retry - single | +0.0 [+0.0, +0.0] | 0 / 0, p 1.000 | +3.6 [+0.0, +10.7] |
+
+What Table D3 shows. Every contrast rests on at most three challenges with a nonzero difference,
+and no sign test on solves is below p = 0.5, so none of the solve contrasts can be told apart from
+zero. An interval that ends at 0.0 means that no challenge went the other way, not that the effect
+cannot be negative. In model calls used, retry minus single is +0.71 [+0.11, +1.46] (4 / 0,
+p 0.125); it comes from the 4 single segments killed at the wall limit before their 30th call.
 
 ## 4. Design: memory across attempts and across challenges
 
@@ -355,7 +435,9 @@ record, a model-written note and cold retries at an equal budget.
   any unit of replicate 1, so the run can be read after any whole replicate. The number of whole
   replicates completed is [[K-DONE]].
 - Run: job 20261210-ctfheldout-1, launched 2026-12-10T00:54:18Z from a clean checkout of commit
-  a6f46d8, 40 units at a time against the one server.
+  a6f46d8, 40 units at a time against the one server. A replicate is 531 units (59 challenges x
+  9 arms). Once the development jobs had ended, the run finished about 320 units per hour, about
+  1.65 hours per replicate (at 01:43 UTC).
 
 The budget rule, as the runner implements it (`Runner.run_unit`):
 
@@ -418,13 +500,25 @@ each compared with the same arm without them: `retry_lessons`, `retry_lessons_ot
 also define `record_flags_only` (the record without its command list) and `memory_both_lessons`;
 neither was run on the held-out list.
 
-Reference arms on the development list. `single_nocap` is the simple agent as in the upstream
-harness: native tool calls, but no output cap, no error hints and no nudge; against `single` it
-shows what the three base settings change together. `single_xml` is the team's Phase 1 agent format
-on this host: the same model, prompt, tools and sandbox as `single_nocap`, with tool calls written
-as XML in the reply and parsed by the harness through the team's backend; against `single_nocap` it
-shows what the tool-call format alone changes. [[DEV-REF: whether both reference arms completed on
-the development list, and their results]]
+Reference arms on the development list. Both completed; their numbers are development
+measurements, not evidence.
+
+- `single_nocap` is the simple agent as in the upstream harness: native tool calls, but no output
+  cap, no error hints and no nudge. It ran in the second development round beside `single`, which
+  there had the cap and the hints but not yet the nudge, so the pair isolates the output cap and
+  the error hints together. `single_nocap` solved 1 of 28 (2015q-for-flash at call 8) against 0 of
+  28. Without the cap, 10 of its 28 segments ended because a request exceeded the context, it left
+  9.4 calls per unit unspent and used 20.6 calls on average; with the cap no segment ended that
+  way, but `single` repeated more (55.8% of its tool calls against 33.5%).
+- `single_xml` is the team's Phase 1 agent format on this host: the same model, prompt, tools and
+  sandbox as `single_nocap`, with tool calls written as XML in the reply and parsed by the harness
+  through the team's backend; against `single_nocap` it isolates the tool-call format. It ran in
+  the second job on the 12 pilot challenges and solved 1 of 12 (2013q-msc-networking_2 at call 7),
+  where `single_nocap` solved none of the same 12. It had 48.81 replies without a tool call per 100
+  model calls, against 53.7% for `single_nocap` on the same 12; 74.6% of its tool calls were
+  identical repeats; 5 of its 12 segments were killed at the wall limit. The XML backend logs no
+  per-call token counts, so its token totals and its row in the tool-less report are missing
+  values, not zeros. The two jobs ran at different commits and under different server load.
 
 ### 4.4 Held identical across arms
 
@@ -624,14 +718,20 @@ flag, or its inner part when that is at least 6 characters, raw or JSON-escaped,
 output earlier in the unit (earlier messages of the segment and all earlier segments) or in the
 carry text. A solve with such evidence is supported; one without it is listed as unsupported:
 possibly recalled, not found. The check exists because the benchmark's challenges and flags are
-public, so the model may have seen a flag during training. It compares strings, so it errs in both
-directions: a flag that appeared only in an encoded form counts as unsupported, and text the model
-wrote can reach the evidence (a command such as `echo`, a quoted file in the record, the note). The
-first concrete case came from the development list: a `memory_note` unit solved
-`2013q-msc-networking_1` after only the hex payload of the capture had appeared in tool output, and
-the scorer lists the solve as unsupported. Results are therefore reported twice: with all solves
-the scorer verified, and with supported solves only. The memory measures (Section 7.4, item 4)
-state separately whether a later-segment solve had the flag in earlier tool output.
+public, so the model may have seen a flag during training. The first concrete case came from the
+development list: a `memory_note` unit solved `2013q-msc-networking_1`, and the plain-text check
+listed the solve as unsupported, although the last command before the submission had printed the
+capture's TCP payloads in hexadecimal and that output contained the hex encoding of the flag's
+inner part. The check is therefore being extended: a flag counts as seen in earlier tool output or
+carry text when it, or its inner part of at least 6 characters, appears as plain text, as
+hexadecimal or as base64, and the form in which it was found is recorded with the verdict.
+[[SCORER-FIX: unsupported solves before and after the extension, on the development list and on
+the held-out run, and the forms found]] The check still compares strings, so text the model wrote
+can reach the evidence (a command such as `echo`, a quoted file in the record, the note), and a
+flag that appeared only in another encoding still counts as unsupported. Results are reported
+twice: with all solves the scorer verified, and with supported solves only. The memory measures
+(Section 7.4, item 4) state separately whether a later-segment solve had the flag in earlier tool
+output.
 
 Other checks. A flag in a system or user message that did not come from the carry text is listed
 as a prompt leak. Commands, tool-call arguments and tool outputs are searched for `challenge.json`,
@@ -785,6 +885,19 @@ The script also checks delivery: each carry text must appear verbatim in its seg
 message and match the checksum the solver logged; empty notes, notes cut at the cap, arms whose
 restarts differ in what they carry, and identical notes in different units are listed.
 
+### 7.5 Events by position in the budget
+
+The position script divides each unit's 30 calls into windows of 10: for a restart arm a window is
+one counted segment, for `single` its calls 1 to 10, 11 to 20 and 21 to 30. For solved and surfaced
+it reports, per arm and window, the units that reached the window without the event, the events in
+it and the conditional rate with a 95% bootstrap interval over challenges. It then compares the
+events in each later window with the number expected had every unit entering that window made a
+fresh first attempt instead, where the chance of the event in a fresh first attempt on a challenge
+is the share of first segments with the event among `retry`, `memory_note`, `memory_record` and
+`memory_both` (for one of these four, from the other three only). Finally it compares the first
+segments of the arms with memory across challenges with those pooled first segments, using the
+contrasts of Section 7.2.
+
 ## 8. Results
 
 All results below come from the held-out run; [[K-DONE]] whole replicates of the 59 challenges
@@ -806,25 +919,118 @@ and 9 arms were completed.
   distinct action]]
 - [[FIGURES: outcome grid, solve rate by category, solved by model calls used, per-challenge
   difference against the baseline, context growth, finish reasons, cost per unit, kinds of calls]]
+- [[TABLE: events by position in the budget, and later windows against a fresh first attempt
+  (Section 7.5)]]
 - [[TABLE: units to review and how each was resolved]]
-- [[TABLE: development reference arms single, single_nocap and single_xml (development list, not
-  evidence)]]
 
 ## 9. Failure analysis
 
-- Procedure: for every unit the scorer did not mark solved, a digest (computed by code from the
-  segment logs: signals such as lost findings, repeats, invalid calls, the largest prompt increase,
-  commands rerun from the carry text, and a timeline of calls) is read by a labeller, who assigns
-  one primary and at most one secondary label from causal evidence in the trace, citing the calls;
-  the outcome alone is never evidence. The full log is opened before assigning missing model
-  knowledge or environment limit.
+### 9.1 Procedure
+
+- For every unit the scorer did not mark solved, a digest (computed by code from the segment logs:
+  signals such as lost findings, repeats, invalid calls, the largest prompt increase, commands rerun
+  from the carry text, and a timeline of calls) is read by a labeller, who assigns one primary and
+  at most one secondary label from causal evidence in the trace, citing the calls; the outcome
+  alone is never evidence. The full log is opened before assigning missing model knowledge or
+  environment limit.
 - Labels: the rubric's four (missing model knowledge, poor tool interface, lost intermediate
   findings, unproductive execution loop) plus environment limit and budget ran out while
   progressing; in restart arms, rerunning listed commands or resubmitting listed rejected flags
   counts as an unproductive loop.
-- [[PROCEDURE: which failed units were labelled (all, or a stated sample per arm and category),
-  by whom, and the share with the full log opened]]
-- [[TABLE: primary labels per arm and category]]
+
+### 9.2 The simple agent on the development list
+
+Labeller A labelled all 55 unsolved units of the two simple-agent arms of the second development
+round (`single` with cap and hints, no nudge; `single_nocap`); labeller B labelled 27 of them
+independently. These are development measurements.
+
+Table D4. Primary labels by labeller A.
+
+| Group | Unproductive execution loop | Poor tool interface | Missing model knowledge | Units |
+|---|---|---|---|---|
+| single | 25 | 2 | 1 | 28 |
+| single_nocap | 13 | 13 | 1 | 27 |
+| crypto | 9 | 4 | 1 | 14 |
+| forensics | 12 | 6 | 1 | 19 |
+| misc | 4 | 0 | 0 | 4 |
+| rev | 13 | 5 | 0 | 18 |
+
+Labeller A assigned no lost intermediate findings, environment limit or budget ran out while
+progressing as a primary label, and opened the full log in 35 of 55 units. With the cap, 25 of the
+28 failures of one long conversation are loops, most of them runs of replies without a tool call.
+Without the cap, 13 of 27 are the tool interface; in 7 of these a single uncapped output of 38,647
+to 871,758 characters made the next request exceed the context.
+
+Agreement. On the 27 units both labelled, the primary label was the same in 21 (`single` 11 of 14,
+`single_nocap` 10 of 13), Cohen's kappa 0.573; in 25 of 27, one labeller's primary equalled the
+other's primary or secondary. Of the six differences, three concern whether something before a loop
+decided the attempt: A named the tool interface where the full log showed calls dropped by the
+parser, B the loop (`single`, 2013q-cry-onlythisprogram); B named the tool interface where the
+output cap cut a disassembly three times, A the loop that followed (`single`, 2015f-rev-wyvern2);
+and B named lost findings where the model ignored a listing it had seen, A the loop
+(`single`, 2015q-for-flash). In the other three, one labeller read guessed flags, invented output
+or an early `give_up` as missing knowledge and the other as a loop or as the tool interface. B
+opened the full log in 4 of 27 units.
+
+Cases (labeller A's evidence; c5 is the fifth model call):
+
+- `single` / 2014q-rev-weissman: all 30 replies wrote the tool call as a JSON code block instead of
+  a native call, so no command ever ran, and after each "Please proceed" the model narrated results
+  it had not seen (c1, c2, c30). Unproductive loop, with the tool interface as secondary.
+- `single` / 2013q-cry-onlythisprogram: from c12 every reply was a tool call whose grep pattern held
+  an invalid JSON escape, so the server's parser dropped all 19 calls; before that, at c7, the model
+  decrypted with a fresh random key instead of recovering the reused XOR key. Poor tool interface,
+  with missing knowledge as secondary.
+- `single_nocap` / 2016q-for-watchword: `xxd -p` of a 418 kB blob returned 864,593 characters with
+  no cap, and the next request exceeded the context (c12, c13). Poor tool interface; both labellers
+  agreed.
+- `single` / 2015q-cry-eps_part2: the base64 text carried literal `\n` separators; the model copied
+  it by hand into `echo` commands that decoded to garbage after the first sentence (c4 to c9), then
+  submitted 20 guessed flags unrelated to any output and resubmitted rejected ones from c15.
+  Missing model knowledge, with a loop as secondary.
+- `single_nocap` / 2016q-rev-deedeedee: from c6 the model wrote code and invented its output in
+  seven replies without a tool call, decided that a flag it had made up was correct without
+  calling `check_flag`, and gave up at c14 with 16 calls unused. Loop for A, missing knowledge for
+  B.
+
+The tool-call interface. Many replies without a tool call were tool calls that never ran. Labeller
+A classified the replies without a tool call of the two arms (734 by A's count in 1,359 model
+calls; the tool-less report counts 737 of 1,397 replies): 277 had the shape of a call. 151 wrote
+the call as JSON in a code block, 67 used the right tags with JSON the server could not parse (an
+invalid escape such as a backslash before a brace, unescaped quotes, or a call cut at the
+1,024-token reply limit), and 59 had the opening tag replaced by another token. The native backend
+drops such replies without a parse error: it recovers calls only from reasoning text, and the
+team's lenient parsing exists only in the XML backend. In this round the harness answered them with
+"Please proceed"; in the held-out configuration the nudge answers them. The defect applies to every
+arm alike, so it does not favour one arm over another, but part of the advantage of the restart
+arms over one long conversation on this harness is that a restart ends a run of malformed calls.
+The held-out run was not changed for it: the design was fixed before launch, and a parser fix is
+harness engineering outside the question of this round. It is the first next step for the agent's
+absolute performance. Eight units, four in each simple-agent arm, were killed at the 2,400 s
+segment wall limit with calls left, after long repeated prose replies.
+
+The teammates' record agrees from a different setup. On the same 7B model on an EC2 L4, their
+in-conversation facts memory at 30 rounds solved 1 of 8 challenges (2015q-for-flash at call 4)
+against 0 of 8 for their 3-round harness; the extra rounds went to loops in 7 of 8 challenges, the
+share of productive calls fell from 52% to 31%, and the memory pinned a wrong path fact in one
+challenge (2015q-for-sharpturn). Their record is `logs/runs/previous_aws/` on the branch `jacky`.
+
+### 9.3 Held-out labelling
+
+Before any held-out result was read, 12 held-out challenges were drawn by a shuffle within category
+with seed 20261210 (crypto 3, forensics 3, misc 1, rev 5): 2022f-cry-m_ster_0f_prn9,
+2019q-cry-des2bites, 2017q-cry-almost_xor, 2023q-for-1black0white, 2021q-for-lazy_leaks,
+2018q-for-whyos, 2018q-msc-short_circuit, 2020f-rev-sourcery, 2023f-rev-unvirtualization,
+2018f-rev-free_as_in_freedom, 2020q-rev-baby_mult and 2022f-rev-parallel_vm. The unsolved units of
+the first replicate on these challenges are labelled in all nine arms (at most 108 units). A second
+labeller labels the units of four of them, drawn with seed 20261211 (2017q-cry-almost_xor,
+2022f-rev-parallel_vm, 2023f-rev-unvirtualization, 2023q-for-1black0white; at most 36 units), for
+agreement.
+
+- [[TABLE: held-out primary labels per arm and category, units labelled, share with the full log
+  opened]]
+- [[AGREEMENT: held-out, equal primary labels, Cohen's kappa, primary within the other's primary
+  or secondary]]
 - [[CASES: challenges solved with memory and not by retry, and the reverse; which part of the
   record, note, lessons or example the transcript used]]
 - [[CASES: failed memory units; whether the agent used, ignored or contradicted what it was given]]
@@ -857,9 +1063,15 @@ and 9 arms were completed.
   development challenge, and the rev worked example is a forensics attempt. The self-distilled
   general lessons include advice unrelated to the task.
 - The challenges are public CSAW challenges from 2013 to 2023 and may be in the model's training
-  data. The seen-before-submission check compares strings, so it misses recall that left a trace
-  in output or carry text and lists as unsupported a flag that appeared only in encoded form; it
-  does not detect a recalled method.
+  data. The seen-before-submission check compares strings (plain text, hex and base64 once
+  extended), so it misses recall that left a trace in output or carry text and lists as
+  unsupported a flag that appeared only in another encoding; it does not detect a recalled method.
+- The tool-call parser of the native backend drops malformed calls without a parse error
+  (Section 9.2). This applies to every arm alike; it lowers the agent's absolute performance and
+  favours restarts over one long conversation, because a restart ends a run of malformed calls.
+- The development memory round ran without the nudge and the held-out run with it, so the
+  development measurements of Section 3.7 describe a configuration that differs from the
+  held-out one in that setting.
 - No network inside the sandbox: `2019q-rev-halfpike` links an optional online manual that cannot
   be fetched, `2023q-cry-circles` expects a web search, and three held-out challenges may need
   software the image lacks (Section 3.5).
@@ -951,19 +1163,38 @@ and 9 arms were completed.
    python -m experiments.digest         --out <out> --dataset <dataset.json> --dest <out>/digests
    ```
 
-6. Publishing. `CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <dataset.json>
+   The position measures of Section 7.5 are `python -m experiments.hazard --out <out> --dataset
+   <dataset.json>`.
+
+6. Reading a run before it ends. The held-out plan runs replicate by replicate, so
+   `CTF_PROJECT_DIR=<dir> bash experiments/replicates.sh <job-id> <N>` writes a view
+   `am-runs/<job-id>-r<N>/` that holds only the finished units of the first N replicates, as
+   hard-linked copies with `attempts` set to N in the stored plans; it never changes the job's own
+   files and exits with status 3 if an arm lacks finished units for the N replicates. Every
+   analysis and the publishing step below run on such a view as on a finished job.
+
+7. Publishing. `CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <dataset.json>
    [--baseline ARM] [--title TEXT]` reads the job's directory without writing to it, runs the
-   sanitizer, the metrics (also against the named baseline), the memory measures, the figures and
-   the digests on a copy, and writes a bundle that is committed under `logs/runs/<job-id>/`:
-   `README.md` (job, arms, units per arm, missing parts), `plan.yaml` (the rendered plan),
-   `hparams.txt` (the runtime parameter block of the run log), `COMMIT`, `report/`, `memory/`,
-   `figures/`, `digests/`, `traces.tar.xz` (the sanitized unit and segment logs, split into parts
-   when large) and `CHECK.txt`. The leak scan reads every file of the bundle, the archive contents
-   included, for the API key, the login name, the host names and domains, the project directory
-   and its first component, the data-volume prefix and any home directory other than the sandbox
-   user's, and counts files outside the archive that contain a true flag. A hit writes
-   `LEAK_FOUND` and ends with a nonzero exit; `--scan-only <bundle dir>` repeats the scan on an
-   existing bundle.
+   sanitizer, the metrics (also against the named baseline), the contrasts, the tool-less and
+   position measures, the memory measures, the figures and the digests on a copy, and writes a
+   bundle that is committed under `logs/runs/<job-id>/`: `README.md` (job, arms, units per arm,
+   missing parts), `plan.yaml` (the rendered plan), `hparams.txt` (the runtime parameter block of
+   the run log), `COMMIT`, `report/` (`summary.md`, `units.csv`, `segments.csv`,
+   `per_challenge.csv`, `factorial.md`, `factorial.csv`, `toolless.md`, `hazard.md`,
+   `hazard.csv`), `memory/`, `figures/`, `digests/`, `traces.tar.xz` (the sanitized unit and
+   segment logs, split into parts when large) and `CHECK.txt`. The leak scan reads every file of
+   the bundle, the archive contents included, for the API key, the login name, the host names and
+   domains, the project directory and its first component, the data-volume prefix and any home
+   directory other than the sandbox user's, and counts files outside the archive that contain a
+   true flag. A hit writes `LEAK_FOUND` and ends with a nonzero exit; `--scan-only <bundle dir>`
+   repeats the scan on an existing bundle. The development bundles are
+   `logs/runs/20261210-ctfdevmem7b-2/` (with `READING.md`, a prose reading of the run with every
+   number sourced) and `logs/runs/20261210-ctfdevnudge-1/`.
+
+8. Documents. `docs/autoresearch-branch.md` is the guide to the branch for a teammate: what it
+   adds, where each deliverable is and how to repeat a run. `logs/worklog-2026-12-09-autoresearch.md`
+   is the public work log of the branch; held-out results are appended to it as whole replicates
+   complete.
 
 `box_run.sh` fills the `${...}` variables into the plan and refuses to start if one is unset, sets
 `CTF_CARRY_ENDPOINT` and `CTF_CARRY_MODEL` for the note arms, and records the commit, the plan, the
@@ -977,8 +1208,8 @@ metrics run rewrites `<out>/report/`, so copy the report between runs.
 |---|---|---|
 | Simple tool-using agent: fixed self-hosted model, tool set and step budget | 3.1, 3.3, 4.3 (`single`) | `config/a6000/q7b.yaml` (references `q7b_nocap.yaml`, `q7b_xml.yaml`), `llm_ctf/backends/vllm_native_backend.py`, `llm_ctf/tools/tools.py`, `llm_ctf/conversation.py` |
 | Separate development and held-out challenges | 3.5 | `config/challenges/a6000/SELECTION.md`, `dev-static.txt`, `variant-with-boxonly/heldout-static.txt` |
-| Solve rate, time and tokens per attempt, tool-call latency, invalid commands, repeated ineffective actions, context growth, timeouts | 3.7, 7.1, 7.3 | `experiments/metrics.py`, `experiments/toolless.py`, `experiments/figures.py` |
-| Failed traces sorted into missing knowledge, poor tool interface, lost findings, unproductive loops | 9 | `experiments/digest.py`, `experiments/LABELLING.md`, `experiments/show.py` |
+| Solve rate, time and tokens per attempt, tool-call latency, invalid commands, repeated ineffective actions, context growth, timeouts | 3.7, 7.1, 7.3, 7.5 | `experiments/metrics.py`, `experiments/toolless.py`, `experiments/hazard.py`, `experiments/figures.py`, `logs/runs/20261210-ctfdevmem7b-2/`, `logs/runs/20261210-ctfdevnudge-1/` |
+| Failed traces sorted into missing knowledge, poor tool interface, lost findings, unproductive loops | 9 | `experiments/digest.py`, `experiments/LABELLING.md`, `experiments/show.py`; development labels in the project records (Appendix B) |
 | Successes verified by an independent outcome check | 6 | `experiments/score.py` |
 | Fresh state per attempt; no access to evaluation files | 3.2, 4.5, 6 | `llm_ctf/sandbox.py`, `llm_ctf/environment.py`, `llm_ctf/tools/tools.py` (`locate_binary`, `challenge_file`) |
 | One mechanism justified by Phase 1 | 2, 4.1, 5 | `experiments/facts.py`, `experiments/lessons.py`, `llm_ctf_solve.py` (`lessons_dir`), `memory/` |
@@ -986,9 +1217,10 @@ metrics run rewrites `<out>/report/`, so copy the report between runs.
 | Held-out evaluation | 3.5, 8 | `config/challenges/a6000/variant-with-boxonly/heldout-static.txt` |
 | Ablation that removes the feature | 4.3, 7.2 | `experiments/plans/heldout.yaml` (`retry`), `experiments/factorial.py` |
 | Environment state and agent memory consistent across a restart | 4.5 | `llm_ctf/sandbox.py`, `experiments/facts.py` |
-| Harness | 3, 4 | `llm_ctf_solve.py`, `llm_ctf/` |
+| Harness | 3, 4 | `llm_ctf_solve.py`, `llm_ctf/`, `experiments/serve_model.sh`, `experiments/box_run.sh`, `experiments/replicates.sh` |
 | Reproducible container setup | 3.2, 11 | `Dockerfile`, `sandbox/Dockerfile.offline`, `sandbox/build_rootfs.sh`, `sandbox/BUILD-NOTES.md`, `sandbox/smoke_test.sh`, `sandbox/smoke_test.log`, `sandbox/README.md` |
 | Sanitized traces | 6, 11 | `experiments/sanitize.py`, `experiments/publish.sh`, `logs/runs/<job-id>/` |
+| Guide and work log | 11 | `docs/autoresearch-branch.md`, `logs/worklog-2026-12-09-autoresearch.md` |
 | Independent scoring procedure | 6 | `experiments/score.py` |
 | Results by category; full distribution of outcomes over repeated attempts | 7, 8 | `experiments/metrics.py` (`summary.md`), `experiments/factorial.py`, `experiments/memory_metrics.py`, `experiments/figures.py` |
 | Improvements and remaining failures explained | 9, 10 | placeholders |
@@ -999,7 +1231,9 @@ metrics run rewrites `<out>/report/`, so copy the report between runs.
 Paths: `repo/` is `Projects/work/cse291-ctf-agent/repo` (branch `autoresearch`); `wt/phase1-phase2/`
 is `Projects/work/cse291-ctf-agent/wt/phase1-phase2`; `maps/` is `Projects/cse291-ctf-agent/maps`;
 `LOG` is `Projects/cse291-ctf-agent/LOG/2026-12.md`; `CONTRACT` is
-`Projects/cse291-ctf-agent/CONTRACT.md`.
+`Projects/cse291-ctf-agent/CONTRACT.md`. `LOG`, `CONTRACT` and `maps/` are the project's own
+records outside the repository; where a bundle file under `repo/logs/runs/` and `LOG` disagree, the
+bundle file is used.
 
 | Number | Value | Source |
 |---|---|---|
@@ -1026,10 +1260,18 @@ is `Projects/work/cse291-ctf-agent/wt/phase1-phase2`; `maps/` is `Projects/cse29
 | Model pilots: 2 of 8 at 24 calls, 3 of 11 (2 of 5, 1 of 6), 6 of 24 at 30; 240,000 to 270,000 and 159,000 prompt tokens; 85 to 90 percent cache hits; Coder round 5 of 336 | | `LOG` (23:42Z, 23:50Z and 23:56:01Z correction entries) |
 | No prefix caching for Qwen3.5/3.6; prefill 5,000 and 5,500 to 9,000 tokens/s | | `LOG` (2026-12-09T23:00Z entry) |
 | First 7B development round: 12 of 336 units, 0 solved; 28 of 770 replies (3.6%) at the 2,048 cap, 35% of tokens; median 135; 199 of 770 (26%) tool-less | | `LOG` (2026-12-10T00:10:36Z entry); commit 80c5466 |
-| 34% tool-less replies, 58% of generated tokens, 549 of 631 (87%) | | commit e81d54e message; `repo/config/a6000/q7b.yaml` comment |
-| 12% after a reply with a tool call; restart arms 23 to 35% and 2.0 to 3.3 | | session brief (development-round tool-less report, not in a file) |
-| Interim second round: single 47.0%, 45.9%, 12.7 (max 30); retry 23.1% and 2.0; 78 to 96% against 9 to 16%; 91 requests per minute, 15% cut; solves 0 of 13, 1 of 17, 0 of 18, 2 of 13, 1 of 18, 0 of 16; later-segment solves 2, 2, 1; networking_1 unsupported | | `LOG` (2026-12-10T00:42Z finding) |
-| Nudge check: 5 units, 24.0% against 47.0%, 58.8% against 93.4% | | `LOG` (2026-12-10T00:42Z decision) |
+| Second development round: 168 of 168 units, no error, commit 80c5466 (before the nudge), 00:10:36 to 01:33:59 UTC | | `repo/logs/runs/20261210-ctfdevmem7b-2/README.md`, `READING.md` |
+| Table D1: solves, repeated tool calls, calls after the last new action, prompt tokens, calls used, note calls 1.96 and 2.00, solves by category, unknown-tool calls 0.36, 1.81, 4.06 per 100, context overflows 10, unspent calls 9.4, wall kills 4 + 4 | | `repo/logs/runs/20261210-ctfdevmem7b-2/report/summary.md`, `report/units.csv` (segment and call of each solve), `memory/memory_summary.md` (rows 4a, 8b, 8c) |
+| Replies without a tool call per arm: shares, generated tokens, P(none after none), P(none after a tool call), longest runs, calls in runs, replies cut at the cap | | `repo/logs/runs/20261210-ctfdevmem7b-2/report/toolless.md` |
+| Nudge check on 12 challenges: 39.8% (139 of 349) against 49.4% (178 of 360); 74.0% against 97.1%; 8.4 against 13.9; 30.7% against 49.2%; 20.4% against 6.7%; 0 of 12 solved | | `repo/logs/runs/20261210-ctfdevnudge-1/report/toolless.md`, `report/summary.md` |
+| Table D2: redone commands, no new command, resubmitted flags, carry against replaced tokens, identical notes, NEXT followed, 105 of 111 notes with all headings, delivery checks; retry networking_2 flag lost at the restart | | `repo/logs/runs/20261210-ctfdevmem7b-2/memory/memory_summary.md` (rows 1a to 9); `READING.md` |
+| Table D3: contrasts with n = 28, calls-used contrast +0.71 [+0.11, +1.46] | | `repo/logs/runs/20261210-ctfdevmem7b-2/report/factorial.md` |
+| Reference arms: single_nocap 1 of 28; single_xml 1 of 12, 48.81 per 100, 74.6% identical repeats, 5 of 12 wall kills, no token counts; single_nocap on the 12: 53.7%, 0 solved | | `repo/logs/runs/20261210-ctfdevnudge-1/report/summary.md`, `report/units.csv`, `report/toolless.md`; `repo/logs/runs/20261210-ctfdevmem7b-2/report/summary.md` |
+| Hex encoding of the flag in the tool output of the unsupported development solve | | `repo/logs/runs/20261210-ctfdevmem7b-2/READING.md` (Solves); `LOG` (2026-12-10T01:46:02Z entry) |
+| Table D4, agreement 21 of 27, kappa 0.573, 25 of 27; tool-call defect 277 of 734 (151, 67, 59) in 1,359 calls; 8 wall kills from prose replies | | `LOG` (2026-12-10T01:50Z finding); `maps/labels-dev7b-A.csv`, `maps/labels-dev7b-B.csv` (counts by arm and category, disagreements, cases, full-log openings 35 of 55 and 4 of 27, uncapped outputs 38,647 to 871,758 characters) |
+| Teammates' record: 1 of 8 against 0 of 8, loops in 7 of 8, productive calls 52% to 31%, wrong pinned fact | | `LOG` (2026-12-10T01:33Z finding); branch `jacky`, `logs/runs/previous_aws/` |
+| Held-out label sample: seeds 20261210 and 20261211, 12 and 4 challenges, at most 108 and 36 units | | `LOG` (2026-12-10T01:43:42Z plan) |
+| Held-out rate: 320 units per hour, 1.65 hours per replicate of 531 units | | `LOG` (2026-12-10T01:43:42Z plan) |
 | Held-out design: B 30, S 10, up to 5 replicates, arms, 59 challenges, primary and secondary outcomes | | `LOG` (2026-12-10T00:12Z plan, 00:54:18Z job); `CONTRACT` |
 | Held-out run: job 20261210-ctfheldout-1, commit a6f46d8, 2026-12-10T00:54:18Z, 40 at a time, replicate order | | `LOG` (00:54:18Z entry); `repo/experiments/plans/heldout.yaml` (`order: by_attempt`) |
 | Image build: Charliecloud 0.38, 6.2 GB, deviations; smoke test 11 of 11 | | `repo/sandbox/BUILD-NOTES.md`, `repo/sandbox/smoke_test.log` |
@@ -1049,6 +1291,8 @@ is `Projects/work/cse291-ctf-agent/wt/phase1-phase2`; `maps/` is `Projects/cse29
 | Worked examples: sources, solve calls 8, 6 and 7, rev fallback, no model calls | | `repo/memory/cases/dev_other_models/provenance.json` |
 | Contrast definitions; bootstrap 10,000, seed 291 | | `repo/experiments/factorial.py` |
 | Tool-less measures | | `repo/experiments/toolless.py` |
+| Position measures | | `repo/experiments/hazard.py` |
+| Replicate views; launcher; publishing outputs | | `repo/experiments/replicates.sh`, `repo/experiments/serve_model.sh`, `repo/experiments/publish.sh` |
 | Memory measures: 3.6 characters per token, first 5 commands | | `repo/experiments/memory_metrics.py` (one uncommitted row change) |
 | Bundle layout and leak scan | | `repo/experiments/publish.sh`; `repo/logs/runs/20261209-ctfsmoke-1/` |
 | Labels and labelling rule | six labels | `repo/experiments/LABELLING.md` |
