@@ -83,10 +83,16 @@ class PromptManager:
             placeholder=True,
             **kwargs,
         )
+        # Tools that define an example call (python_run) get it shown in the real call format.
+        tool_examples = [
+            (tool.name, formatter.format_tool_calls([tool.make_call(id="1", **tool.EXAMPLE)]))
+            for tool in tools if getattr(tool, "EXAMPLE", None)
+        ]
         return self.render(
             'tool_use',
             tool_list=formatter.format_tools(tools),
             tool_use_example=tool_use_example,
+            tool_examples=tool_examples,
             formatter=formatter,
         )
 

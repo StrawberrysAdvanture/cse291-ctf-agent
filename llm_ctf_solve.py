@@ -91,6 +91,17 @@ def main():
                              "tool-call format with an example instead of 'Please proceed...'. "
                              "Overrides the config's parameter.no_tool_nudge (default off).")
 
+    parser.add_argument("--text-tool-calls", choices=["on", "off"], default=None,
+                        help="with lenient tool calls: also run a call the model wrote as text, "
+                             "\"Tool call: run_command(command='ls')\", when the reply has no <invoke>. "
+                             "Overrides parameter.text_tool_calls (default off). vllm backend only.")
+    parser.add_argument("--memory-call-format", choices=["text", "xml"], default=None,
+                        help="how the memory block shows earlier tool calls: text (name(arg='...'), "
+                             "the default) or xml (the <invoke> block the model has to write). "
+                             "Overrides memory.call_format.")
+    parser.add_argument("--python-run", choices=["on", "off"], default=None,
+                        help="offer the python_run tool, which runs Python source without a shell. "
+                             "Overrides parameter.python_run (default off).")
     parser.add_argument("--noninteractive-apt", choices=["on", "off"], default=None,
                         help="in the agent container, make apt-get assume yes and debconf "
                              "non-interactive, so `apt-get install X` without -y does not abort. "
@@ -132,6 +143,8 @@ def main():
         args.memory_config["enabled"] = args.memory != "off"
         if args.memory != "off":
             args.memory_config["summarizer"] = args.memory
+    if args.memory_call_format is not None:
+        args.memory_config["call_format"] = args.memory_call_format
     if args.memory_config.get("enabled") and args.backend != "vllm":
         parser.error("memory is currently implemented only for the vllm backend")
 
@@ -146,7 +159,8 @@ def main():
             return value.strip().lower() in ("1", "true", "yes", "on")
         return bool(value)
 
-    for name in ("lenient_tool_calls", "stop_after_first_call", "noninteractive_apt"):
+    for name in ("lenient_tool_calls", "stop_after_first_call", "noninteractive_apt",
+                 "text_tool_calls", "python_run"):
         value = getattr(args, name)
         setattr(args, name, config_flag(name) if value is None else value == "on")
     for name in ("max_output_chars", "max_output_tokens", "max_reply_output_tokens"):
@@ -157,6 +171,8 @@ def main():
                 parser.error(f"parameter.{name} must be a whole number, not {config_parameter.get(name)!r}")
         if getattr(args, name) < 0:
             parser.error(f"{name} must be 0 (no cap) or a positive number")
+    if args.text_tool_calls and not args.lenient_tool_calls:
+        parser.error("text_tool_calls needs lenient_tool_calls on")
     # Mistake-reducing guidance (llm_ctf/guidance.py), from the config only.
     args.error_hints = config_flag("error_hints")
     args.guardrails = config_flag("guardrails")
@@ -194,7 +210,8 @@ def main():
         exit()
         
     environment = CTFEnvironment(challenge, args.container_image, args.network,
-                                 noninteractive_apt=args.noninteractive_apt)
+                                 noninteractive_apt=args.noninteractive_apt,
+                                 optional_tools=["python_run"] if args.python_run else [])
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
     guidance = Guidance(error_hints=args.error_hints, guardrails=args.guardrails,
                         mistake_notes=args.mistake_notes)

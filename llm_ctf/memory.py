@@ -69,7 +69,12 @@ DEFAULTS = {
     "summarizer_sees_task": False,
     "overflow": "drop",
     "max_earlier_chars": 800,
+    # How earlier tool calls are shown: "text" (name(arg='value'), as before) or "xml" (the
+    # <invoke> block the model has to write, so the memory does not teach a second format).
+    "call_format": "text",
 }
+
+CALL_FORMATS = ("text", "xml")
 
 SUMMARIZER_NAMES = ("llm", "truncate", "mask")
 
@@ -103,6 +108,28 @@ def describe_call(tool_call: ToolCall, limit: int = 200) -> str:
     return f"{tool_call.name}({args})"
 
 
+def xml_call(tool_call: ToolCall, limit: int = 200) -> str:
+    """The call as the <function_calls> block of llm_ctf/formatters/xml.py, values shortened.
+
+    A call whose parameters could not be read is described in a sentence: there is no
+    valid block to show for it."""
+    parsed = tool_call.function.parsed_arguments
+    if not parsed:
+        return f"Called {tool_call.name}, but its parameters could not be read."
+    params = "\n".join(f"<{k}>{shorten(v, limit)}</{k}>" for k, v in parsed.items())
+    return ("<function_calls>\n<invoke>\n"
+            f"<tool_name>{tool_call.name}</tool_name>\n<call_id>{tool_call.id}</call_id>\n"
+            f"<parameters>\n{params}\n</parameters>\n</invoke>\n</function_calls>")
+
+
+def xml_call_line(tool_call: ToolCall, limit: int = 60) -> str:
+    """One-line form for the merged earlier-actions list: the tool name and its parameter tags."""
+    parsed = tool_call.function.parsed_arguments
+    if not parsed:
+        return f"{tool_call.name} (parameters could not be read)"
+    return tool_call.name + " " + " ".join(f"<{k}>{shorten(v, limit)}</{k}>" for k, v in parsed.items())
+
+
 def result_text(tr: ToolResult) -> str:
     """The textual output of a tool result (stdout, stderr, error and other string fields)."""
     parts = []
@@ -126,6 +153,14 @@ class ActionRecord:
     saved: List[Tuple[str, str, int]] = field(default_factory=list)
     # The facts block as it was before this action, given to a task-aware summarizer.
     facts_before: Optional[str] = None
+    # Set by ActionMemory.add from memory.call_format: "text" or "xml".
+    call_format: str = "text"
+
+    def called(self, tool_call: ToolCall, limit: int = 200) -> str:
+        """The line (or block) of a summary that states one tool call."""
+        if self.call_format == "xml":
+            return xml_call(tool_call, limit)
+        return f"Called {describe_call(tool_call, limit)}."
 
     def render_full(self, max_chars: Optional[int] = None) -> str:
         """Plain-text rendering of the whole action, used as summarizer input and for raw entries.
@@ -140,7 +175,8 @@ class ActionRecord:
         if not self.tool_calls and not self.results:
             parts.append("(No tool was called.)")
         for tc in self.tool_calls:
-            parts.append(f"Tool call: {describe_call(tc, per_value)}")
+            parts.append(xml_call(tc, per_value) if self.call_format == "xml"
+                         else f"Tool call: {describe_call(tc, per_value)}")
         for tr in self.results:
             lines = [f"Result of {tr.name}:"]
             for key, value in tr.result.items():
@@ -153,7 +189,8 @@ class ActionRecord:
     def one_line(self, limit: int = 140) -> str:
         """A single line for the merged 'earlier actions' list: the call and the first line of its outcome."""
         if self.tool_calls:
-            what = "; ".join(describe_call(tc, 60) for tc in self.tool_calls)
+            what = "; ".join((xml_call_line if self.call_format == "xml" else describe_call)(tc, 60)
+                             for tc in self.tool_calls)
         else:
             what = "no tool called: " + " ".join(self.thought.split())[:60]
         outcome = ""
@@ -203,7 +240,7 @@ class TruncationSummarizer:
         if not record.tool_calls and not record.results:
             parts.append("No tool was called.")
         for tc in record.tool_calls:
-            parts.append(f"Called {describe_call(tc)}.")
+            parts.append(record.called(tc))
         for tr in record.results:
             fields = []
             for key, value in tr.result.items():
@@ -233,7 +270,7 @@ class MaskingSummarizer:
         if not record.tool_calls and not record.results:
             parts.append("No tool was called.")
         for tc in record.tool_calls:
-            parts.append(f"Called {describe_call(tc)}.")
+            parts.append(record.called(tc))
         for tr in record.results:
             output = "\n".join(str(tr.result.get(k) or "") for k in ("stdout", "stderr")).strip()
             n_lines = output.count("\n") + 1 if output else 0
@@ -421,7 +458,8 @@ class ActionMemory:
                  raw_tail: int = 0, raw_tail_chars: int = 2500, long_output_chars: int = 0,
                  output_store: Optional[ContainerOutputStore] = None,
                  facts: Optional[FactsBlock] = None, fact_extractor: Optional[FactExtractor] = None,
-                 summarizer_sees_task: bool = False, overflow: str = "drop", max_earlier_chars: int = 800):
+                 summarizer_sees_task: bool = False, overflow: str = "drop", max_earlier_chars: int = 800,
+                 call_format: str = "text"):
         self.summarizer = summarizer
         self.prompt_manager = prompt_manager
         self.max_memory_chars = max_memory_chars
@@ -434,12 +472,14 @@ class ActionMemory:
         self.summarizer_sees_task = summarizer_sees_task
         self.overflow = overflow
         self.max_earlier_chars = max_earlier_chars
+        self.call_format = call_format
         self.records: List[ActionRecord] = []
         self.task: Optional[str] = None
 
     @classmethod
     def from_config(cls, config: Optional[dict], client, model: str, prompt_manager,
-                    container_getter: Optional[Callable[[], Optional[str]]] = None) -> Optional["ActionMemory"]:
+                    container_getter: Optional[Callable[[], Optional[str]]] = None,
+                    call_formatter=None) -> Optional["ActionMemory"]:
         """Build the memory from a config dict; returns None if memory is disabled."""
         if not config:
             return None
@@ -462,6 +502,11 @@ class ActionMemory:
             summarizer = MaskingSummarizer()
         else:
             raise ValueError(f"Unknown memory summarizer {name!r}; use one of {SUMMARIZER_NAMES}")
+        call_format = str(cfg["call_format"]).lower()
+        if call_format not in CALL_FORMATS:
+            raise ValueError(f"Unknown memory call_format {cfg['call_format']!r}; use one of {CALL_FORMATS}")
+        if call_format == "xml" and getattr(call_formatter, "NAME", "xml") != "xml":
+            raise ValueError("memory.call_format: xml needs the xml tool-call formatter")
         if cfg["overflow"] not in ("drop", "merge"):
             raise ValueError(f"Unknown memory overflow policy {cfg['overflow']!r}; use 'drop' or 'merge'")
         output_store = None
@@ -476,7 +521,8 @@ class ActionMemory:
                    long_output_chars=int(cfg["long_output_chars"]), output_store=output_store,
                    facts=facts, fact_extractor=extractor,
                    summarizer_sees_task=bool(cfg["summarizer_sees_task"]),
-                   overflow=cfg["overflow"], max_earlier_chars=int(cfg["max_earlier_chars"]))
+                   overflow=cfg["overflow"], max_earlier_chars=int(cfg["max_earlier_chars"]),
+                   call_format=call_format)
 
     def set_task(self, task: Optional[str]):
         """The challenge description, given to the summarizer when summarizer_sees_task is on."""
@@ -486,6 +532,7 @@ class ActionMemory:
 
     def add(self, record: ActionRecord) -> ActionRecord:
         """Record a finished action. It is summarized now, or later if it is inside the raw tail."""
+        record.call_format = self.call_format
         if self.output_store is not None:
             for i, tr in enumerate(record.results):
                 saved = self.output_store.save(record.step, i, tr)

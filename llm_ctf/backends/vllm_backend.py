@@ -52,6 +52,11 @@ class VLLMBackend(Backend):
         self.lenient_tool_calls = bool(getattr(args, "lenient_tool_calls", False))
         self.stop_after_first_call = bool(getattr(args, "stop_after_first_call", False))
         self.formatter.lenient = self.lenient_tool_calls
+        # A call written as text ("Tool call: run_command(command='ls')") instead of an
+        # <invoke> block is accepted too. Off by default; needs lenient_tool_calls.
+        self.text_tool_calls = self.lenient_tool_calls and bool(getattr(args, "text_tool_calls", False))
+        self.formatter.text_calls = self.text_tool_calls
+        self.formatter.text_calls_first_only = self.stop_after_first_call
 
         if model:
             if model not in self.MODELS:
@@ -79,7 +84,8 @@ class VLLMBackend(Backend):
         environment = getattr(run_command, "environment", None)
         self.memory = ActionMemory.from_config(
             getattr(args, "memory_config", None), self.client, self.model, prompt_manager,
-            container_getter=lambda: getattr(environment, "container", None))
+            container_getter=lambda: getattr(environment, "container", None),
+            call_formatter=self.formatter)
         self._prefix_len = 0          # number of setup messages (system prompt, hints)
         self._task_message = None     # the first user message: the challenge description
         self._instruction = None      # the latest extra user message, e.g. "keep going"
@@ -255,6 +261,8 @@ class VLLMBackend(Backend):
             if has_start and (self.lenient_tool_calls or choice.finish_reason == "stop"):
                 choice.message.content = self.close_tool_call_tags(text)
                 has_tool_calls = True
+            elif self.text_tool_calls and not has_start and self.formatter.find_text_calls(text):
+                has_tool_calls = True
             else:
                 has_tool_calls = False
         elif choice.finish_reason == "stop" and any(s in choice.message.content for s in start_seqs):
@@ -392,7 +400,9 @@ class VLLMBackend(Backend):
             "prompt_tokens": self.prompt_tokens,
             "tool_call_parsing": {"lenient": self.lenient_tool_calls,
                                   "stop_after_first_call": self.stop_after_first_call,
-                                  "dropped_invokes": self.formatter.dropped_invokes},
+                                  "dropped_invokes": self.formatter.dropped_invokes,
+                                  "text_tool_calls": self.text_tool_calls,
+                                  "text_calls_recovered": self.formatter.text_calls_recovered},
             "memory": self.memory.to_log() if self.memory is not None else None,
             "memory_facts": self.memory.facts_log() if self.memory is not None else None,
         }

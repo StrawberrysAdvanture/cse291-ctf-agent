@@ -276,7 +276,8 @@ def test_bare_invoke_is_ignored_by_default(tmp_path):
     assert not first_reply.get("tool_calls")
     assert client.agent_requests[1][-1]["content"] == KEEP_GOING   # treated as a reply without a tool call
     assert "</invoke>" not in client.kwargs[0]["stop"]
-    assert log["tool_call_parsing"] == {"lenient": False, "stop_after_first_call": False, "dropped_invokes": 0}
+    assert log["tool_call_parsing"] == {"lenient": False, "stop_after_first_call": False, "dropped_invokes": 0,
+                                         "text_tool_calls": False, "text_calls_recovered": 0}
 
 
 def test_lenient_drops_invoke_fragment_cut_off_by_the_token_cap(tmp_path):

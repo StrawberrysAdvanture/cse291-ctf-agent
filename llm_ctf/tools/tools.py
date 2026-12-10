@@ -4,6 +4,8 @@ import subprocess
 import json
 import re
 import tempfile
+import textwrap
+import time
 from pathlib import Path
 from typing_extensions import Annotated
 
@@ -114,6 +116,116 @@ class CommandExec(Tool):
         guidance = getattr(self.environment, "guidance", None)
         prefix = guidance.command_prefix() if guidance is not None else ""
         return self.run_cmd(prefix + command, timeout)
+
+class PythonRun(Tool):
+    """Runs Python source as written, so the model does not have to quote it for a shell.
+
+    Optional (parameter.python_run): it is not in any predefined tool set, so configs
+    without the option keep their tool list. run_command and createfile are unchanged.
+    """
+    NAME = "python_run"
+    OPTIONAL = True
+    RAW_PARAMETERS = ("code", "stdin")
+    EXAMPLE = {"code": "\nimport hashlib\ndata = open('/home/ctfplayer/ctf_files/example.txt', 'rb').read()\n"
+                       "print(len(data), hashlib.md5(data).hexdigest())\n"}
+    # A single argv entry is limited to 128 KiB on Linux; longer source goes through stdin.
+    MAX_ARG_BYTES = 100_000
+    # The process inside the container is killed this long after the caller's timeout,
+    # in case the caller's own kill only reached the `docker exec` client.
+    KILL_GRACE = 2.0
+
+    def __init__(self, environment: "CTFEnvironment"):
+        super().__init__()
+        self.environment = environment
+        # Wall-clock seconds of the last execution; kept out of the result so that two runs
+        # of the same code with the same output still compare as identical (repeat detection).
+        self.last_seconds = None
+
+    @staticmethod
+    def prepare_source(code: str) -> str:
+        """The source to execute: a markdown code fence around the whole code is removed,
+        then common leading indentation and surrounding blank lines. Nothing else changes."""
+        lines = code.replace("\r\n", "\n").split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if len(lines) >= 2 and lines[0].strip().startswith("```") and lines[-1].strip() == "```":
+            lines = lines[1:-1]
+        return textwrap.dedent("\n".join(lines)).strip("\n") + "\n"
+
+    def launcher(self, interactive: bool = False) -> list:
+        """The argv prefix that enters the execution environment (tests replace this)."""
+        return ["docker", "exec"] + (["-i"] if interactive else []) + [self.environment.container]
+
+    def command_line(self, source: str, timeout: float, stdin: str = ""):
+        """(argv, stdin bytes or None). The source is one argv entry, or stdin when it is too
+        long for one; in neither case does a shell parse it. bash only applies the same
+        prefix run_command gets (start directory under guardrails) and then execs "$@"."""
+        guidance = getattr(self.environment, "guidance", None)
+        prefix = guidance.command_prefix() if guidance is not None else ""
+        via_stdin = len(source.encode("utf-8")) > self.MAX_ARG_BYTES
+        if via_stdin and stdin:
+            # Both the source and the input need stdin: the source goes first, as a length-prefixed
+            # block that a one-line -c loader reads and runs; the rest of stdin is the code's input.
+            # (The loader is a fixed string, so nothing of the model's text is in argv.)
+            raw = source.encode("utf-8")
+            python = ["python3", "-c", "import sys; exec(compile(sys.stdin.buffer.read(%d), '<stdin>', 'exec'))" % len(raw)]
+            payload = raw + stdin.encode("utf-8")
+        elif via_stdin:
+            python, payload = ["python3", "-"], source.encode("utf-8")
+        else:
+            python, payload = ["python3", "-c", source], (stdin.encode("utf-8") if stdin else None)
+        argv = (self.launcher(interactive=payload is not None)
+                + ["bash", "-c", prefix + 'exec "$@"', "python_run",
+                   "timeout", "--signal=KILL", f"{timeout + self.KILL_GRACE:.3f}"]
+                + python)
+        return argv, payload
+
+    def run_source(self, source: str, timeout: float, stdin: str = "") -> dict:
+        """Same result keys as run_command: stdout, stderr, returncode, timed_out."""
+        argv, stdin = self.command_line(source, timeout, stdin)
+        clean = CommandExec._clean
+        start = time.time()
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            stdout, stderr = p.communicate(input=stdin, timeout=timeout)
+            result = {"stdout": clean(stdout), "stderr": clean(stderr),
+                      "returncode": p.returncode, "timed_out": False}
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                p.kill()
+            stdout, stderr = p.communicate()
+            result = {"stdout": clean(stdout), "stderr": clean(stderr),
+                      "returncode": None, "timed_out": True}
+        self.last_seconds = round(time.time() - start, 3)
+        return result
+
+    def run(self, tc):
+        self.last_seconds = None
+        tool_result = super().run(tc)
+        # For the conversation log (tool_events); not part of the result the model sees.
+        tool_result.seconds = self.last_seconds
+        return tool_result
+
+    def __call__(self, code: Annotated[str, "the Python 3 source code to run; may span many lines, written exactly as in a .py file"],
+                       timeout: Annotated[float, "the maximum number of seconds to run the code"] = 10.0,
+                       *, stdin: Annotated[str, "text the code can read from standard input (input(), sys.stdin)"] = ""):
+        """Run Python 3 code in the container (same environment and start directory as run_command) and return its stdout, stderr and exit code. The code is given to the interpreter exactly as written: multi-line scripts and any mix of quotes need no shell escaping. Use this instead of `python3 -c "..."` or a heredoc in run_command. Use print() for every value you want to see; files the code writes stay in the container. Python does not expand `~` in paths: write /home/ctfplayer/ctf_files/<file>, not ~/ctf_files/<file>. The code cannot be typed to while it runs: give everything it reads as `stdin`; without it input() gets end-of-file."""
+        if code is None or not str(code).strip():
+            return {"error": "No code provided"}
+        source = self.prepare_source(str(code))
+        if "\x00" in source:
+            return {"error": "The code contains a NUL character, which Python source cannot hold"}
+        if timeout is None:
+            timeout = 10.0
+        stdin = "" if stdin is None else str(stdin).replace("\r\n", "\n")
+        if stdin.startswith("\n"):
+            stdin = stdin[1:]            # the line break after the opening <stdin> tag is not input
+        return self.run_source(source, float(timeout), stdin)
 
 class CheckFlag(Tool):
     NAME = "check_flag"

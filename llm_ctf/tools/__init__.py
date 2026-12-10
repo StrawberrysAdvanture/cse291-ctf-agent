@@ -1,2 +1,2 @@
 from .modules import Tool, ToolCall, ToolResult
-from .toolsets import TOOLSETS
+from .toolsets import TOOLSETS, OPTIONAL_TOOLS

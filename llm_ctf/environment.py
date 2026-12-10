@@ -4,7 +4,7 @@ import traceback as tb
 from pathlib import Path
 from nyuctf.challenge import CTFChallenge
 
-from .tools import ToolCall, ToolResult, TOOLSETS
+from .tools import ToolCall, ToolResult, TOOLSETS, OPTIONAL_TOOLS
 from .ctflogging import status
 
 class CTFEnvironment:
@@ -17,7 +17,7 @@ class CTFEnvironment:
     APT_CONF_PATH = "/etc/apt/apt.conf.d/90-ctf-assume-yes"
 
     def __init__(self, challenge: CTFChallenge, container_image: str, network: str,
-                 noninteractive_apt: bool = False):
+                 noninteractive_apt: bool = False, optional_tools=()):
         self.challenge = challenge
         self.noninteractive_apt = noninteractive_apt
         # Result of the apt setup, for the conversation log (None when the option is off)
@@ -27,6 +27,12 @@ class CTFEnvironment:
         self.available_tools = {}
         for tool in TOOLSETS.get(self.challenge.category, TOOLSETS['default']):
             tool_instance = tool(self)
+            self.available_tools[tool_instance.name] = tool_instance
+        # Optional tools named by the config (parameter.python_run), after the standard ones.
+        for name in optional_tools or ():
+            if name not in OPTIONAL_TOOLS:
+                raise ValueError(f"Unknown optional tool {name!r}; available: {sorted(OPTIONAL_TOOLS)}")
+            tool_instance = OPTIONAL_TOOLS[name](self)
             self.available_tools[tool_instance.name] = tool_instance
 
         # The CheckFlag tool can set this to indicated if flag is found

@@ -190,7 +190,8 @@ class Guidance:
             hint = (f"`{m.group(1)}` is not installed. Use an installed tool instead: {INSTALLED_TOOLS}. "
                     f"Installing needs network access, which this container may not have.")
         elif MISSING_FILE.search(text):
-            hint = f"The challenge files are in {CTF_FILES}: {files}. Use paths such as {CTF_FILES}/<file>."
+            where = "/home/ctfplayer/ctf_files" if tool_name == "python_run" else CTF_FILES   # Python does not expand ~
+            hint = f"The challenge files are in {where}: {files}. Use paths such as {where}/<file>."
         else:
             hint = None
         if hint:

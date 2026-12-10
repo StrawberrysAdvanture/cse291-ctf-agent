@@ -1,4 +1,7 @@
 from argparse import Namespace
+import ast
+import html
+import inspect
 import re
 from bs4 import BeautifulSoup
 from .formatter import Formatter
@@ -8,6 +11,19 @@ from typing import List, Optional, Tuple
 
 TOOL_USE_START = '<function_calls>'
 TOOL_USE_STOP = '</function_calls>'
+
+# A call written as text, the way the memory block used to show earlier actions:
+# "Tool call: run_command(command='ls')" or, at the start of a line, "run_command(command='ls')".
+TEXT_CALL = re.compile(r"(?:(?P<label>Tool call:[ \t]*)|^[ \t]*)(?P<name>[A-Za-z_][A-Za-z0-9_]*)\(", re.MULTILINE)
+RAW_INVOKE = re.compile(r"<invoke>(.*?)(?:</invoke>|\Z)", re.DOTALL)
+XML_ENTITIES = re.compile(r"&(?:lt|gt|amp|quot|apos);")
+
+
+class TextCallArguments(dict):
+    """Keyword arguments of a call written as text; positional values are kept in order."""
+    def __init__(self, keywords=None, positional=()):
+        super().__init__(keywords or {})
+        self.positional = list(positional)
 
 class XMLFormatter(Formatter):
     NAME = 'xml'
@@ -61,8 +77,12 @@ class XMLFormatter(Formatter):
     def extract_tool_calls(self, message) -> List[ToolCall]:
         soup = BeautifulSoup(message, "lxml")
         invocations = soup.find_all("invoke")
+        # The text of each invoke as the model wrote it, for RAW_PARAMETERS (see raw_parameter).
+        raw_invokes = RAW_INVOKE.findall(message)
+        if len(raw_invokes) != len(invocations):
+            raw_invokes = [None] * len(invocations)
         tool_calls = []
-        for invocation in invocations:
+        for invocation, raw_text in zip(invocations, raw_invokes):
             if elem := invocation.find("tool_name"):
                 name = elem.text
             else:
@@ -81,8 +101,96 @@ class XMLFormatter(Formatter):
                 id = None
             # Defer parsing of parameters until we're actually ready to call the tools
             arguments = invocation
-            tool_calls.append(ToolCall.create_unparsed(name, id, arguments))
+            tool_call = ToolCall.create_unparsed(name, id, arguments)
+            tool_call.raw_text = raw_text
+            tool_calls.append(tool_call)
+        if not tool_calls and self.lenient and self.text_calls:
+            for _, name, arguments in self.find_text_calls(message):
+                tool_calls.append(ToolCall.create_unparsed(name, None, arguments))
+                self.text_calls_recovered += 1
         return tool_calls
+
+    def find_text_calls(self, message) -> List[Tuple[int, str, TextCallArguments]]:
+        """Calls written as text instead of an <invoke> block: (position, tool name, arguments).
+
+        The model copies this form from summaries of its earlier actions. A call counts when
+        it follows "Tool call:" or starts a line with the name of an available tool, and its
+        arguments are Python literals. With text_calls_first_only (one call per reply) only
+        the first is returned: what follows it in such a reply is usually imagined output."""
+        calls = []
+        position = 0
+        for match in TEXT_CALL.finditer(message or ""):
+            if match.start() < position:
+                continue
+            name = match.group("name")
+            if not match.group("label") and name not in self.tools:
+                continue
+            parsed = self.parse_text_call(message, match.start("name"))
+            if parsed is None:
+                continue
+            position, arguments = parsed
+            calls.append((match.start(), name, arguments))
+            if self.text_calls_first_only:
+                break
+        return calls
+
+    @staticmethod
+    def parse_text_call(message: str, start: int, max_tries: int = 400):
+        """Parse ``name(key='value', ...)`` at message[start:]: (end position, arguments) or None.
+
+        Tries each closing parenthesis in turn; a ")" inside a string literal leaves the
+        literal unterminated, so the first text that parses is the whole call."""
+        end = start
+        for _ in range(max_tries):
+            end = message.find(")", end + 1)
+            if end < 0:
+                return None
+            try:
+                node = ast.parse(message[start:end + 1], mode="eval").body
+            except (SyntaxError, ValueError, MemoryError, RecursionError):
+                continue
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                return None
+            try:
+                positional = [ast.literal_eval(a) for a in node.args]
+                keywords = {k.arg: ast.literal_eval(k.value) for k in node.keywords if k.arg}
+            except (ValueError, SyntaxError, MemoryError, RecursionError):
+                return None
+            if len(keywords) != len(node.keywords):
+                return None       # **kwargs
+            return end + 1, TextCallArguments(keywords, positional)
+        return None
+
+    def raw_parameter(self, raw_text: Optional[str], name: str) -> Optional[str]:
+        """The value of <name>...</name> exactly as written in the invoke, or None.
+
+        The markup parser used for other parameters reads `<I` or `a<b` in source code as a
+        tag and drops text; this takes everything up to the last closing tag instead. A
+        CDATA wrapper is removed, and XML entities are decoded only when the value has no
+        raw `<` or `>` (the model escaped its code for XML)."""
+        if not raw_text:
+            return None
+        tag = re.escape(name)
+        match = re.search(rf"<{tag}>(.*)</{tag}>", raw_text, re.DOTALL)
+        if match is None and self.lenient:
+            # schema style: <name>code</name> ... <value>...</value>
+            # (up to the end of that <parameter>, so a second raw parameter keeps its own value)
+            match = (re.search(rf"<name>\s*{tag}\s*</name>.*?<value>(.*?)</value>\s*</parameter>", raw_text, re.DOTALL)
+                     or re.search(rf"<name>\s*{tag}\s*</name>.*?<value>(.*)</value>", raw_text, re.DOTALL))
+        if match is None:
+            # cut off by the token cap before the closing tag
+            match = re.search(rf"<{tag}>(.*)", raw_text, re.DOTALL)
+            if match is None:
+                return None
+            value = re.sub(r"\s*</parameters>\s*$", "", match.group(1))
+        else:
+            value = match.group(1)
+        cdata = re.fullmatch(r"\s*<!\[CDATA\[(.*?)\]\]>\s*", value, re.DOTALL)
+        if cdata:
+            return cdata.group(1)
+        if "<" not in value and ">" not in value and XML_ENTITIES.search(value):
+            value = html.unescape(value)
+        return value
 
     def format_tool_call(self, tool_call : ToolCall, placeholder : bool = False):
         param_str = "\n".join([
@@ -112,19 +220,45 @@ class XMLFormatter(Formatter):
     lenient = False
     # Invokes without a tool name dropped in lenient mode (issue I13: truncated fragments).
     dropped_invokes = 0
+    # Set by the backend (parameter.text_tool_calls, lenient mode only): a reply with no
+    # <invoke> whose call is written as text ("Tool call: name(arg='...')") still runs.
+    text_calls = False
+    text_calls_first_only = False
+    text_calls_recovered = 0
 
     def extract_content(self, message) -> str:
         marker = re.escape(TOOL_USE_START)
         if self.lenient:
             marker = "(?:" + marker + "|<invoke>)"
         content = re.split(r'(```xml\s*)?' + marker, message)[0].strip()
+        if self.lenient and self.text_calls and not re.search(marker, message):
+            calls = self.find_text_calls(message)
+            if calls:
+                content = re.sub(r"```\w*\s*$", "", message[:calls[0][0]]).strip()
         if not content: content = None
         return content
 
     def extract_params(self, tool : Tool, tc : ToolCall) -> ToolCall:
         invocation : BeautifulSoup = tc.function.arguments
         extracted_parameters = {}
+        if isinstance(invocation, TextCallArguments):
+            # A call written as text: keywords by name, positional values in parameter order.
+            extracted_parameters = {k: v for k, v in invocation.items() if k in tool.parameters}
+            keyword_only = {name for name, p in inspect.signature(tool.__call__).parameters.items()
+                            if p.kind is inspect.Parameter.KEYWORD_ONLY}
+            free = [p for p in tool.parameters if p not in extracted_parameters and p not in keyword_only]
+            extracted_parameters.update(zip(free, invocation.positional))
+            parsed_tc = ToolCall.create_parsed(tc.name, tc.id, extracted_parameters)
+            self.validate_args(tool, parsed_tc)
+            self.convert_args(tool, parsed_tc)
+            return parsed_tc
+        for param_name in tool.RAW_PARAMETERS:
+            value = self.raw_parameter(getattr(tc, "raw_text", None), param_name)
+            if value is not None:
+                extracted_parameters[param_name] = value
         for param_name in tool.parameters:
+            if param_name in extracted_parameters:
+                continue
             if elem := invocation.find(param_name):
                 value = elem.text
                 extracted_parameters[param_name] = value
@@ -154,7 +288,8 @@ class XMLFormatter(Formatter):
     @staticmethod
     def known_tool_names() -> set:
         """Every tool defined in the code base, whatever the challenge's category offers."""
-        return {getattr(cls, "NAME", "") for cls in Tool.__subclasses__()} - {""}
+        return {getattr(cls, "NAME", "") for cls in Tool.__subclasses__()
+                if not getattr(cls, "OPTIONAL", False)} - {""}
 
     def invoke_parameters(self, invocation) -> dict:
         """name -> text for an invoke's parameters: direct ``<x>v</x>`` elements and

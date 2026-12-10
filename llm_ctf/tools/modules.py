@@ -146,6 +146,14 @@ class Tool:
     """The name of the tool as it should be displayed to the model"""
     CATEGORIES : Set[CTFCategories]|AllCategories = ALL
     """The categories in which the tool should be available"""
+    OPTIONAL : bool = False
+    """An optional tool is offered only when a config asks for it by name, so adding one
+    does not change the tool list (and the prompt) of existing experiments"""
+    RAW_PARAMETERS : tuple = ()
+    """Parameters whose value a text formatter must take from the reply as written, not
+    from a markup parser (source code holds `<`, `>` and `&`)"""
+    EXAMPLE : Optional[dict] = None
+    """Arguments of an example call shown in the tool-use prompt, if any"""
 
     # Automatically generated attributes
     schema : dict[str,Any]

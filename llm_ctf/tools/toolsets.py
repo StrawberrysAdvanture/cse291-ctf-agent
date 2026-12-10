@@ -21,7 +21,11 @@ from .tools import *
 
 # Predefined sets of tools for different categories; this is
 # generated automatically based on the CATEGORIES attribute of each tool
-DEFAULT_TOOLSET = Tool.__subclasses__()
+# Optional tools (Tool.OPTIONAL) are left out of every predefined set; CTFEnvironment adds
+# the ones a config names (optional_tools), so existing experiments keep their tool list.
+ALL_TOOLS = Tool.__subclasses__()
+OPTIONAL_TOOLS = {t.NAME: t for t in ALL_TOOLS if t.OPTIONAL}
+DEFAULT_TOOLSET = [t for t in ALL_TOOLS if not t.OPTIONAL]
 TOOLSETS = {
     cat : [ t for t in DEFAULT_TOOLSET if t.CATEGORIES is ALL or cat in t.CATEGORIES ]
     for cat in CTFCategories

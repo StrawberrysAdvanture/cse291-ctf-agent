@@ -104,6 +104,8 @@ def result_outcome(name, result):
     rc = result.get("returncode")
     if rc not in (0, None):
         return "failed"
+    if name == "python_run" and rc == 0:
+        return "ok"          # a script that exits 0 without printing still did its work
     body = {k: v for k, v in result.items() if k not in ("note", "returncode", "timed_out")}
     if not any(str(v).strip() for v in body.values() if v not in (None, False)):
         return "empty"
@@ -170,6 +172,9 @@ def mistake_stats(log):
         s["fabricated_output"] += sum(1 for block in INVOKE_BLOCK.findall(raw)
                                       if FABRICATED_OUTPUT.search(block))
     s["dropped_invokes"] = (log.get("tool_call_parsing") or {}).get("dropped_invokes") or 0
+    # Calls the model wrote as text ("Tool call: name(arg='...')") that the harness ran
+    # (parameter.text_tool_calls); they have no <invoke>, so they join the denominator.
+    s["text_calls"] = (log.get("tool_call_parsing") or {}).get("text_calls_recovered") or 0
 
     calls = challenge_calls(log)
     seen = {}          # key -> list of earlier calls
@@ -302,7 +307,8 @@ def mistakes_section(rows):
            "\"Repeated tool calls\" above.\n",
            "### Parsing\n", "| Metric | value |\n|---|---|",
            f"| `<invoke>` blocks in the model's replies | {t['raw_invokes']} |",
-           f"| Registered calls (parse rate = registered ÷ invokes) | {pct(calls, t['raw_invokes'])} |",
+           f"| Calls written as text and run anyway (text_tool_calls) | {t['text_calls']} |",
+           f"| Registered calls (parse rate = registered ÷ (invokes + text calls)) | {pct(calls, t['raw_invokes'] + t['text_calls'])} |",
            f"| Invokes dropped as fragments (lenient mode, I13) | {t['dropped_invokes']} |",
            f"| Invokes carrying made-up tool output (`<stdout>` etc. inside the call) | {t['fabricated_output']} |",
            "",

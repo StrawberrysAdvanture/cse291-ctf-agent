@@ -427,9 +427,12 @@ class CTFConversation:
 
     def record_tool_result(self, results, result):
         results.append(result)
-        self.tool_events.append({"event": "tool_result", "timestamp": now(),
-                                 "round": self.rounds, "name": result.name,
-                                 "call_id": result.id, "result": self._original(result)})
+        event = {"event": "tool_result", "timestamp": now(),
+                 "round": self.rounds, "name": result.name,
+                 "call_id": result.id, "result": self._original(result)}
+        if getattr(result, "seconds", None) is not None:   # execution time measured by the tool (python_run)
+            event["seconds"] = result.seconds
+        self.tool_events.append(event)
         self.checkpoint("tool_result")
 
     def checkpoint(self, phase=None, final=False):

@@ -31,3 +31,8 @@ Headline (see `compare.md` for every row):
 | Python failures that were syntax/quoting errors | 59 | 86 | 1 | 1 |
 
 One attempt per challenge per arm: differences of a few points between arms are within run-to-run variation.
+
+Host note (added after the run): Ghidra is not installed on this machine, so every `decompile_function` /
+`disassemble_function` call failed with a file-not-found error; these are the "file or tool unavailable"
+rejections (most of the rejected calls in every arm) and are an environment gap, not agent behaviour.
+Conversation logs and stdout are in `logs.tgz` (the raw files are 937 MB, one log alone 917 MB).
