@@ -12,8 +12,11 @@ Every signal is computed by code from the segment logs. Model calls are numbered
 segment as experiments.show numbers them (call 1 is the first assistant message); in
 units with more than one segment a call is written s<i>c<n> (segment file seg<i>.json).
 The true flag is read only to score the unit and to detect whether it appeared in tool
-output; it is replaced by "[true flag hidden]" everywhere in the digest unless the agent
-itself wrote that exact string (in its visible text or in a tool call's arguments).
+output (as plain text, hex or base64; experiments.score.flag_form_matcher). A line near the
+top says whether it appeared, in which form and at which call. Every true flag of the
+dataset (whole, plain or JSON-escaped) is replaced by "<TRUE FLAG of NAME>" everywhere in
+the digest, also where the agent itself wrote it, and the inner part of the unit's own flag
+(at least INNER_MIN characters) by "[true flag hidden]". Encoded forms are not masked.
 """
 from __future__ import annotations
 
@@ -26,9 +29,9 @@ from pathlib import Path
 
 from experiments.facts import flag_pattern
 from experiments.metrics import INVALID, segment_metrics
-from experiments.score import (_searchable, _split_flag, content_text, flag_matcher, iter_messages, iter_unit_dirs,
-                               lenient_equal, load_dataset, load_json, parse_arguments, score_unit, true_flag,
-                               INNER_MIN)
+from experiments.score import (_searchable, _split_flag, content_text, flag_form_matcher, iter_messages,
+                               iter_unit_dirs, lenient_equal, load_dataset, load_json, parse_arguments, score_unit,
+                               true_flag, INNER_MIN)
 
 OMISSION_RE = re.compile(r"\[\.\.\. \d+ of \d+ characters omitted by the harness")
 CTX_RE = re.compile(r"prompt contains at least (\d+) input tokens")
@@ -40,9 +43,35 @@ KEEP_FIRST, KEEP_LAST = 8, 12
 
 # ---------------------------------------------------------------- small helpers
 
-def one_line(text, limit):
-    text = re.sub(r"\s+", " ", str(text or "")).strip()
+def one_line(text, limit, mask=None):
+    """text on one line, cut to limit characters; mask (text -> text) is applied before the cut,
+    so that a cut cannot leave part of a masked string."""
+    text = str(text or "")
+    if mask is not None:
+        text = mask(text)
+    text = re.sub(r"\s+", " ", text).strip()
     return text if len(text) <= limit else text[:max(0, limit - 3)].rstrip() + "..."
+
+
+def flag_masker(flags: dict, chal):
+    """Callable text -> text with every flag in flags (challenge -> flag or None), whole and
+    JSON-escaped, replaced by <TRUE FLAG of NAME>, and the inner part of the flag of chal (at
+    least INNER_MIN characters) by HIDDEN. One pass; at each position the longest form wins."""
+    repl = {}
+    own = flags.get(chal)
+    sp = _split_flag(own) if own else None
+    if sp and len(sp[1]) >= INNER_MIN:
+        for form in (sp[1], json.dumps(sp[1])[1:-1]):
+            repl[form] = HIDDEN
+    for name, flag in flags.items():
+        if flag:
+            for form in (flag, json.dumps(flag)[1:-1]):
+                repl[form] = f"<TRUE FLAG of {name}>"
+    repl = {k: v for k, v in repl.items() if k}
+    if not repl:
+        return lambda text: text
+    pattern = re.compile("|".join(re.escape(k) for k in sorted(repl, key=len, reverse=True)))
+    return lambda text: pattern.sub(lambda m: repl[m.group(0)], text)
 
 
 def parse_result(text):
@@ -142,7 +171,7 @@ def tool_status(t):
     return "ok"
 
 
-def compress_tool(t):
+def compress_tool(t, mask=None):
     a = t["args"] or {}
     if t["name"] == "run_command" and isinstance(a.get("command"), str):
         s = "$ " + a["command"]
@@ -150,15 +179,15 @@ def compress_tool(t):
         s = f"check_flag({a.get('flag')!r})"
     else:
         s = f"{t['name']}({json.dumps(a, sort_keys=True) if t['args'] is not None else t['raw']})"
-    return one_line(s, 120)
+    return one_line(s, 120, mask)
 
 
-def compress_result(t):
+def compress_result(t, mask=None):
     if t["result_text"] is None:
         return "[no result]"
     cut = " (cut by output cap)" if OMISSION_RE.search(t["result_text"]) else ""
     body = output_of(t["result"]) or "(no output)"
-    return one_line(f"[{t['status']}{cut}] {body}", 120)
+    return one_line(f"[{t['status']}{cut}] {body}", 120, mask)
 
 
 # ---------------------------------------------------------------- signals
@@ -189,6 +218,8 @@ def carry_match(cmd, carry_cmds):
 
 
 def unit_digest(udir, ds, dataset_path, flags_cache):
+    """Signals of one unit. Every flag held in flags_cache (challenge -> flag or None) is masked
+    in the rendered digest; main() fills it with the flags of the whole dataset first."""
     unit = load_json(udir / "unit.json") or {}
     chal = unit.get("challenge")
     flag = None
@@ -214,7 +245,9 @@ def unit_digest(udir, ds, dataset_path, flags_cache):
     def lab(s, n):
         return f"s{s['index']}c{n}" if multi else f"c{n}"
 
-    seen_true = flag_matcher(flag) if flag else (lambda text: False)
+    form_of = flag_form_matcher(flag) if flag else (lambda text: None)
+    seen_forms = {}                                # form -> first call whose tool output held the flag in it
+    mask = flag_masker(flags_cache, chal)
     pattern = flag_pattern(ds.get(chal) or {}, [s["log"] for s in segs if s["log"]])
     sig = {k: [] for k in ("rejected", "flag_like", "true_seen", "repeat", "ident_repeat", "invalid", "nonzero",
                            "not_found", "capped", "no_tool", "length", "carry_rerun", "carry_resub")}
@@ -278,7 +311,7 @@ def unit_digest(udir, ds, dataset_path, flags_cache):
                     if isinstance(rc, int) and not isinstance(rc, bool) and rc != 0 and t["status"] != "timeout":
                         sig["nonzero"].append(L)
                         line = first_line(r.get("stderr")) or ("(stderr empty) " + first_line(r.get("stdout")))
-                        stderr_lines[one_line(line, 100)] += 1
+                        stderr_lines[one_line(line, 100, mask)] += 1
                     for prog in NOT_FOUND_RE.findall(str(r.get("stderr") or "") + "\n" + str(r.get("stdout") or "")):
                         if prog not in ("line", "sh", "bash"):
                             not_found[prog] += 1
@@ -286,8 +319,10 @@ def unit_digest(udir, ds, dataset_path, flags_cache):
                 searchable = _searchable(text)
                 for m in pattern.findall(searchable):
                     flag_like.setdefault(m, L)
-                if flag and seen_true(searchable):
+                form = form_of(searchable) if flag else None
+                if form:
                     sig["true_seen"].append(L)
+                    seen_forms.setdefault(form, L)
             prev = (L, pt, [t for t in c["tools"]])
         m, _ = segment_metrics(s["log"])
         rounds = s["log"].get("rounds") if isinstance(s["log"].get("rounds"), int) else len(s["calls"])
@@ -306,7 +341,17 @@ def unit_digest(udir, ds, dataset_path, flags_cache):
             "unsubmitted": unsubmitted, "stderr_lines": stderr_lines, "not_found": not_found, "jump": jump,
             "after_new": after_new, "lost_at": lost_at, "agent_printed": agent_printed,
             "agent_flag_line": next(((L, line) for L, line in agent_lines if flag and flag in line), None),
-            "submissions": submissions}
+            "submissions": submissions, "seen_forms": seen_forms, "mask": mask}
+
+
+def seen_summary(d):
+    """Whether the unit's own true flag appeared in tool output: the first call for each form in
+    which it appeared ("hex at c3, plain at c7"), "no", or "not computed". Never the flag."""
+    if not d["flag"]:
+        return "not computed (true flag unavailable)"
+    if not d["seen_forms"]:
+        return "no"
+    return ", ".join(f"{form} at {L}" for form, L in d["seen_forms"].items())
 
 
 # ---------------------------------------------------------------- rendering
@@ -334,10 +379,11 @@ def describe(d, ds):
         rec = ds.get(chal) or {}
         files = ", ".join(map(str, rec.get("files") or []))
     desc = re.sub(r"^\s*>\s?", "", desc.strip(), flags=re.M)
-    return one_line(desc, 400) or "(not found in the log)", files or "(none listed)"
+    return one_line(desc, 400, d.get("mask")) or "(not found in the log)", files or "(none listed)"
 
 
 def timeline_lines(d):
+    mask = d.get("mask")
     out = []
     for s in d["segs"]:
         if len(d["segs"]) > 1:
@@ -350,10 +396,10 @@ def timeline_lines(d):
             L = d["lab"](s, c["n"])
             if c.get("failed"):
                 pt = c["pt"] if c["pt"] is not None else (f">={c['pt_at_least']}" if c.get("pt_at_least") else "?")
-                out.append((None, f"{L} pt={pt} | model call failed: {one_line(c['error'], 110)}"))
+                out.append((None, f"{L} pt={pt} | model call failed: {one_line(c['error'], 110, mask)}"))
                 continue
-            gist = one_line(c["text"], 100) or "-"
-            tools = " ; ".join(f"{compress_tool(t)} -> {compress_result(t)}" for t in c["tools"]) or "(no tool call)"
+            gist = one_line(c["text"], 100, mask) or "-"
+            tools = " ; ".join(f"{compress_tool(t, mask)} -> {compress_result(t, mask)}" for t in c["tools"]) or "(no tool call)"
             fin = " [reply hit token limit]" if c["finish"] == "length" else ""
             out.append(((s["index"], tools), f"{L} pt={c['pt']}{fin} | {gist} | {tools}", L))
     # collapse runs of identical tool calls with identical results
@@ -378,12 +424,14 @@ def timeline_lines(d):
 
 def render(d, ds, max_chars):
     u, sc, sig, lab = d["unit"], d["sc"], d["sig"], d["lab"]
+    mask = d.get("mask")
     verdict = "unknown (true flag unavailable)"
     if sc:
         verdict = "SOLVED" if sc["solved"] else "unsolved"
         verdict += f" (scorer; {sc['submissions']} flag submissions, {sc['distinct_wrong_flags']} distinct wrong)"
     head = [f"# {u.get('arm')} / {u.get('challenge')} / a{u.get('attempt')}",
             f"category {u.get('category')}; unit status {u.get('status')}, stop {u.get('stop_reason')}; verdict {verdict}",
+            f"true flag of this unit in tool output (form at first call): {seen_summary(d)}",
             f"calls used {u.get('calls_used')} / budget {u.get('calls_budget')} (carry-builder calls {u.get('carry_calls')}); "
             f"segments {len(d['segs'])}; wall {u.get('wall_s')} s"]
     for s in d["segs"]:
@@ -398,22 +446,22 @@ def render(d, ds, max_chars):
                     f"wall {r.get('wall_s')} s" + (", CRASHED" if r.get("crashed") else "")
                     + (", killed at wall limit" if r.get("killed_at_wall") else ""))
     desc, files = describe(d, ds)
-    head += ["", f"Description: {desc}", f"Files: {one_line(files, 300)}"]
+    head += ["", f"Description: {desc}", f"Files: {one_line(files, 300, mask)}"]
 
     S = ["", "## Signals (computed by code; call numbers in brackets)"]
     rej = sig["rejected"]
     S.append(f"- flags submitted: {len(d['submissions'])}; rejected: {len(rej)}"
-             + (" -- " + "; ".join(f"{L} `{one_line(f, 80)}`" for L, f in rej[:8]) if rej else ""))
+             + (" -- " + "; ".join(f"{L} `{one_line(f, 80, mask)}`" for L, f in rej[:8]) if rej else ""))
     un = d["unsubmitted"]
     S.append(f"- flag-shaped strings in tool output never submitted: {len(un)}"
-             + (" -- " + "; ".join(f"{L} `{one_line(f, 80)}`" for f, L in un[:6]) if un else ""))
+             + (" -- " + "; ".join(f"{L} `{one_line(f, 80, mask)}`" for f, L in un[:6]) if un else ""))
     if not d["flag"]:
         S.append("- true flag in tool output, not submitted after (lost finding): not computed (true flag unavailable)")
     elif d["lost_at"]:
         line = f"- true flag in tool output, not submitted after (lost finding): yes, at call {d['lost_at']}"
         if d["agent_printed"] and d["agent_flag_line"]:
             L, al = d["agent_flag_line"]
-            line += f"; the agent wrote it at {L}: \"{one_line(al, 160)}\""
+            line += f"; the agent wrote it at {L}: \"{one_line(al, 160, mask)}\""
         S.append(line)
     else:
         seen = " (it appeared and was submitted later)" if sig["true_seen"] else ""
@@ -435,7 +483,7 @@ def render(d, ds, max_chars):
     S.append(f"- replies that hit the reply token limit (finish_reason length): {len(sig['length'])} [{where(sig['length'])}]")
     j = d["jump"]
     if j:
-        cause = "; ".join(f"{t['name']} at {j['from']}: {compress_tool(t)[:70]} -> {len(t['result_text'] or '')} chars"
+        cause = "; ".join(f"{t['name']} at {j['from']}: {compress_tool(t, mask)[:70]} -> {len(t['result_text'] or '')} chars"
                           + (" (cut by cap)" if OMISSION_RE.search(t["result_text"] or "") else "")
                           for t in j["cause"]) or "no tool call at the earlier call"
         S.append(f"- largest prompt increase: +{j['delta']} tokens, {j['from']} -> {j['to']} "
@@ -512,6 +560,7 @@ def index_row(d, path, chars):
         "calls_after_last_new_action": sum(n for _, n, _, _ in d["after_new"]),
         "carry_reran_commands": len(sig["carry_rerun"]), "carry_resubmitted_rejected": len(sig["carry_resub"]),
         "digest": str(path), "digest_chars": chars,
+        "true_flag_in_output": seen_summary(d),
     }
 
 
@@ -527,6 +576,15 @@ def main(argv=None):
     dest = a.dest or a.out / "digests"
     ds = load_dataset(a.dataset)
     flags, rows, skipped = {}, [], 0
+    for chal in ds:                              # every flag of the dataset is masked in every digest
+        try:
+            flags[chal] = true_flag(a.dataset, chal, ds)
+        except (KeyError, FileNotFoundError, ValueError, OSError):
+            flags[chal] = None
+    unreadable = sorted(c for c, f in flags.items() if f is None)
+    if unreadable:
+        print(f"WARNING: no readable true flag for {len(unreadable)} challenges of the dataset, so they cannot "
+              f"be masked: {', '.join(unreadable[:10])}" + (" ..." if len(unreadable) > 10 else ""))
     for udir in iter_unit_dirs(a.out):           # only directories that hold unit.json
         unit = load_json(udir / "unit.json")
         if not isinstance(unit, dict):
@@ -538,8 +596,8 @@ def main(argv=None):
         solved = bool(d["sc"] and d["sc"]["solved"])
         if (a.only == "unsolved" and solved) or (a.only == "solved" and not solved):
             continue
-        text = redact(render(d, ds, a.max_chars), d["flag"], d["agent_printed"])
-        if len(text) > a.max_chars:              # redaction can lengthen text
+        text = d["mask"](render(d, ds, a.max_chars))
+        if len(text) > a.max_chars:              # masking can lengthen text
             text = text[:a.max_chars]
         path = dest / str(unit.get("arm")) / f"{unit.get('challenge')}.a{unit.get('attempt')}.md"
         path.parent.mkdir(parents=True, exist_ok=True)

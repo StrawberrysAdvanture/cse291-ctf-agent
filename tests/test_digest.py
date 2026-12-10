@@ -6,14 +6,19 @@ from experiments import digest
 
 TRUE = "flag{s3cr3t_value}"
 INNER = "s3cr3t_value"
+TRUE_HEX = "666c61677b7333637233745f76616c75657d"   # hex of the UTF-8 bytes of TRUE, worked out by hand
+OTHER = "flag{0ther_ch4l_flag}"                     # true flag of a second challenge of the dataset
 
 
 def dataset(tmp_path):
     cdir = tmp_path / "bench" / "chal"
     cdir.mkdir(parents=True)
     (cdir / "challenge.json").write_text(json.dumps({"flag": TRUE, "description": "d"}))
+    odir = tmp_path / "bench" / "other"
+    odir.mkdir(parents=True)
+    (odir / "challenge.json").write_text(json.dumps({"flag": OTHER}))
     ds = tmp_path / "bench" / "dataset.json"
-    ds.write_text(json.dumps({"chal": {"path": "chal", "category": "rev"}}))
+    ds.write_text(json.dumps({"chal": {"path": "chal", "category": "rev"}, "other": {"path": "other", "category": "pwn"}}))
     return ds
 
 
@@ -128,7 +133,7 @@ def test_every_signal_fires_and_flag_hidden(tmp_path):
     # the failed context_length call (>= 28673) is the largest jump, caused by the result of call 8
     assert r["max_prompt_jump"] == str(28673 - 5400) and r["max_prompt_jump_call"] == "c9"
     assert "model call failed" in t and "run_command at c8" in t
-    assert TRUE not in t and INNER not in t and "[true flag hidden]" in t
+    assert TRUE not in t and INNER not in t and "<TRUE FLAG of chal>" in t
     assert "secret thoughts" not in t
 
 
@@ -179,4 +184,28 @@ def test_unfinished_units_skipped_and_only_filter(tmp_path):
     assert sorted(r["arm"] for r in rows) == ["single", "single2"]
     t = texts["single2"]
     assert "lost finding): no (it appeared and was submitted later)" in t
-    assert TRUE in t           # the agent itself wrote the exact flag, so it may be quoted
+    assert TRUE not in t and "<TRUE FLAG of chal>" in t      # masked even where the agent wrote it
+
+
+def test_true_flags_masked_and_appearance_line(tmp_path):
+    out = tmp_path / "out"
+    log = (Log().call([cmd("xxd -p flag.txt", TRUE_HEX)], pt=100)
+           .call([cmd("cat other.txt", "x " + OTHER + " y")], pt=150)
+           .call([cmd("cat f", "A" * 100 + TRUE)], pt=200)          # the flag crosses the 120-character cut
+           .call([], pt=250, text="The flag is " + TRUE + " I think")
+           .call([cmd("grep -r s3cr3t .", "match: " + INNER)], pt=300))
+    write_unit(out, "single", [(log, "max_rounds")])
+    write_unit(out, "clean", [(clean_log(), "max_rounds")])
+    rows, texts = run(tmp_path, out)
+    t = texts["single"]
+    by_arm = {r["arm"]: r for r in rows}
+    assert t.splitlines()[2] == "true flag of this unit in tool output (form at first call): hex at c1, plain at c3"
+    assert by_arm["single"]["true_flag_in_output"] == "hex at c1, plain at c3"
+    assert by_arm["clean"]["true_flag_in_output"] == "no"
+    assert "true flag of this unit in tool output (form at first call): no" in texts["clean"]
+    for secret in (TRUE, INNER, OTHER, "flag{s3c", "0ther_ch4l"):
+        assert secret not in t, secret
+    assert "<TRUE FLAG of other>" in t and "<TRUE FLAG of chal>" in t and "[true flag hidden]" in t
+    assert "lost finding): yes, at call c1" in t
+    assert TRUE_HEX in t                                         # encoded forms are not masked
+    assert list(rows[0])[-1] == "true_flag_in_output"           # the index keeps its columns and adds one

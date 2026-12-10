@@ -10,7 +10,10 @@ tokens it uses buy no new information. This script reports, per arm and per run 
     P(no tool | previous reply had one), within a segment;
   - the model calls spent inside runs of two or more consecutive tool-less replies, and
     the longest such run per segment (mean and maximum).
-Finished units only (unit.json with status "done").
+Finished units only (unit.json with status "done"). Replies whose log has no token count or no
+finish reason (the XML-format backend writes neither) are counted in every statistic that does
+not need them; the token share and the cut-at-cap count use only replies that have them, and
+show - when no reply of the arm has them.
 """
 from __future__ import annotations
 
@@ -20,16 +23,13 @@ from pathlib import Path
 
 from experiments import score
 from experiments.factorial import counted_segments
+from experiments.metrics import reply_rows
 
 
 def segment_rows(log):
-    """[(has_tool_call, completion_tokens, finish_reason)] per model call that returned."""
-    rows = []
-    for call in log.get("model_calls") or []:
-        if call.get("completion_tokens") is None:
-            continue        # the request failed: no reply
-        rows.append(((call.get("tool_calls") or 0) > 0, call["completion_tokens"], call.get("finish_reason")))
-    return rows
+    """[(has_tool_call, completion_tokens, finish_reason)] per model call that returned a reply
+    (experiments.metrics.reply_rows); tokens and finish reason are None where the log has none."""
+    return reply_rows(log)
 
 
 def tally(out_dirs):
@@ -53,7 +53,12 @@ def tally(out_dirs):
                 previous = None
                 for has_tool, tokens, finish in rows:
                     s["replies"] += 1
-                    s["tokens"] += tokens
+                    if tokens is None:
+                        s["replies_without_tokens"] += 1
+                    else:
+                        s["tokens"] += tokens
+                    if finish is not None:
+                        s["replies_with_finish"] += 1
                     if has_tool:
                         s["with_tool"] += 1
                         if run >= 2:
@@ -61,7 +66,8 @@ def tally(out_dirs):
                         run = 0
                     else:
                         s["without_tool"] += 1
-                        s["tokens_without_tool"] += tokens
+                        if tokens is not None:
+                            s["tokens_without_tool"] += tokens
                         s["cut_at_cap"] += finish == "length"
                         run += 1
                         longest = max(longest, run)
@@ -86,10 +92,23 @@ def render(stats) -> str:
              "longest run per segment, mean / max |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for (run, arm), s in sorted(stats.items()):
+        with_finish, with_tokens = s["replies_with_finish"], s["replies"] - s["replies_without_tokens"]
+        if s["replies"] and not with_finish:
+            cut = "-"
+        elif with_finish < s["replies"]:
+            cut = f"{int(s['cut_at_cap'])} ({pct(s['cut_at_cap'], with_finish)}, n={int(with_finish)})"
+        else:
+            cut = f"{int(s['cut_at_cap'])} ({pct(s['cut_at_cap'], s['replies'])})"
+        if s["replies"] and not with_tokens:
+            share = "-"
+        elif with_tokens < s["replies"]:
+            share = f"{pct(s['tokens_without_tool'], s['tokens'])} (n={int(with_tokens)})"
+        else:
+            share = pct(s["tokens_without_tool"], s["tokens"])
         lines.append(
             f"| {run} | {arm} | {int(s['units'])} | {int(s['replies'])} | {int(s['without_tool'])} "
-            f"({pct(s['without_tool'], s['replies'])}) | {int(s['cut_at_cap'])} ({pct(s['cut_at_cap'], s['replies'])}) | "
-            f"{pct(s['tokens_without_tool'], s['tokens'])} | "
+            f"({pct(s['without_tool'], s['replies'])}) | {cut} | "
+            f"{share} | "
             f"{pct(s['after_none_none'], s['after_none_none'] + s['after_none_tool'])} "
             f"(n={int(s['after_none_none'] + s['after_none_tool'])}) | "
             f"{pct(s['after_tool_none'], s['after_tool_none'] + s['after_tool_tool'])} "
@@ -104,11 +123,15 @@ def main(argv=None):
     ap.add_argument("--out", action="append", required=True)
     ap.add_argument("--dest")
     args = ap.parse_args(argv)
-    text = render(tally(args.out))
+    stats = tally(args.out)
+    text = render(stats)
     if args.dest:
         Path(args.dest).parent.mkdir(parents=True, exist_ok=True)
         Path(args.dest).write_text(text, encoding="utf-8")
     print(text)
+    for (run, arm), s in sorted(stats.items()):
+        if s["replies_without_tokens"]:
+            print(f"{run} {arm}: {int(s['replies_without_tokens'])} replies without token counts")
 
 
 if __name__ == "__main__":

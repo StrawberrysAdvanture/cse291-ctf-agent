@@ -318,8 +318,101 @@ def test_score_write(world):
     assert score.main(["--out", str(world["out"]), "--dataset", str(world["ds"]), "--write"]) == 0
     rows = (world["out"] / "scores.csv").read_text().splitlines()
     assert len(rows) == 1 + 4 * len(CHALS)
+    assert rows[0].split(",")[-1] == "flag_seen_form"
     sj = (world["out"] / "units" / "single" / "solve-a" / "a0" / "score.json").read_text()
     assert FLAG not in sj
+    assert json.loads(sj)["flag_seen_form"] == "plain"
+    rj = json.loads((world["out"] / "units" / "single" / "recall-a" / "a0" / "score.json").read_text())
+    assert rj["unsupported_solve"] and rj["flag_seen_form"] is None
+
+
+# ---------------------------------------------------------------- flags seen in encoded form
+
+ENC = "flag{abc_123}"                     # inner part "abc_123": 7 characters, at least INNER_MIN
+ENC_HEX = "666c61677b6162635f3132337d"     # hex of its UTF-8 bytes, worked out by hand
+
+
+@pytest.mark.parametrize("text,form", [
+    ("out: flag{abc_123}\n", "plain"),
+    ("abc_123", "plain"),                                                     # inner part
+    (ENC_HEX, "hex"),
+    ("666C61677B6162635F3132337D", "hex"),                                    # upper case
+    ("66 6c 61 67 7b 61 62 63 5f 31 32 33 7d", "hex"),                        # spaces
+    ("66:6c:61:67:7b:61:62:63:5f:31:32:33:7d", "hex"),                        # colons
+    (r"b'\x66\x6c\x61\x67\x7b\x61\x62\x63\x5f\x31\x32\x33\x7d'", "hex"),      # \x
+    ("[0x66, 0x6c, 0x61, 0x67, 0x7b, 0x61, 0x62, 0x63, 0x5f, 0x31, 0x32, 0x33, 0x7d]", "hex"),
+    ("6162635f313233", "hex"),                                                # inner part only
+    ("00ff" + ENC_HEX, "hex"),                                                # longer run, on a byte boundary
+    ("ZmxhZ3thYmNfMTIzfQ==", "base64"),                                       # base64 of the flag
+    ("ZmxhZ3th\nYmNfMTIzfQ==", "base64"),                                     # wrapped at a line break
+    ("abZmxhZ3thYmNfMTIzfQ==", "base64"),                                     # two letters glued in front
+    ("YWJjXzEyMw==", "base64"),                                               # "abc_123", byte alignment 0
+    ("eGFiY18xMjM=", "base64"),                                               # "xabc_123", alignment 1
+    ("eHlhYmNfMTIz", "base64"),                                               # "xyabc_123", alignment 2
+    ("flag{abc_124}", None),                                                  # near misses: one byte differs
+    ("666c61677b6162635f3132347d", None),
+    ("ZmxhZ3thYmNfMTI0fQ==", None),
+    ("0" + ENC_HEX + "0", None),                    # one digit out of step: the bytes are 06 66 c6 ...
+    ("de ad be ef 00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff", None),   # unrelated hex
+    ("", None),
+])
+def test_flag_forms(text, form):
+    assert score.flag_form_matcher(ENC)(text) == form
+    assert score.flag_matcher(ENC)(text) is (form is not None)
+
+
+def test_url_safe_base64():
+    # base64 of flag{???~~~} is ZmxhZ3s/Pz9+fn59; the URL-safe alphabet writes / as _ and + as -
+    m = score.flag_form_matcher("flag{???~~~}")
+    assert m("ZmxhZ3s/Pz9+fn59") == "base64" and m("ZmxhZ3s_Pz9-fn59") == "base64"
+    assert m("ZmxhZ3s_Pz8-fn59") is None          # decodes to flag{???>~~}: one byte differs
+
+
+def test_inner_part_shorter_than_inner_min_is_not_enough():
+    m = score.flag_form_matcher("flag{abc12}")    # inner part "abc12": 5 characters
+    assert score.INNER_MIN == 6
+    assert m("abc12") is None and m("6162633132") is None and m("YWJjMTI=") is None
+    assert m("flag{abc12}") == "plain" and m("666c61677b61626331327d") == "hex"
+
+
+def test_xxd_dump_matched_by_its_ascii_column_or_not_at_all():
+    m = score.flag_form_matcher(ENC)
+    within = "00000000: 7879 666c 6167 7b61 6263 5f31 3233 7d7a  xyflag{abc_123}z\n"
+    split = ("00000000: 4142 4344 4546 4748 666c 6167 7b61 6263  ABCDEFGHflag{abc\n"
+             "00000010: 5f31 3233 7d                             _123}\n")
+    other = ("00000000: 7f45 4c46 0201 0100 0000 0000 0000 0000  .ELF............\n"
+             "00000010: 0300 3e00 0100 0000 6010 0000 0000 0000  ..>.....`.......\n")
+    assert m(within) == "plain"
+    assert m(split) is None
+    assert m(other) is None
+    assert m("7879 666c 6167 7b61 6263 5f31 3233 7d7a") == "hex"     # the hex columns alone
+
+
+def _check_log(output, user="go"):
+    def tc(cid, name, args):
+        return [0, {"role": "assistant", "content": "", "tool_calls": [
+            {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}]
+    return {"solved": True, "messages": [
+        [0, {"role": "system", "content": "sys"}], [0, {"role": "user", "content": user}],
+        tc("1", "run_command", {"command": "xxd -p f"}),
+        [0, {"role": "tool", "tool_call_id": "1", "name": "run_command", "content": json.dumps({"stdout": output})}],
+        tc("2", "check_flag", {"flag": ENC})]}
+
+
+def test_flag_seen_only_encoded_supports_a_solve(tmp_path):
+    r = score.score_segment(_check_log(ENC_HEX + "\n", user="data " + ENC_HEX), ENC)
+    assert r["solved"] and r["flag_seen_in_output_before_submit"] and r["flag_seen_form_before_submit"] == "hex"
+    assert not r["flag_in_prompt"]                # system and user messages: plain text only
+    assert score.score_segment(_check_log("ZmxhZ3thYmNfMTIzfQ=="), ENC)["flag_seen_form_before_submit"] == "base64"
+    r = score.score_segment(_check_log("cafe"), ENC)
+    assert r["solved"] and r["flag_seen_in_output_before_submit"] is False and r["flag_seen_form_before_submit"] is None
+    udir = tmp_path / "units" / "retry" / "c" / "a0"
+    udir.mkdir(parents=True)
+    (udir / "unit.json").write_text(json.dumps({"arm": "retry", "challenge": "c", "attempt": 0, "status": "done",
+                                                "segments": [{"index": 0, "logfile": "seg0.json"}]}))
+    (udir / "seg0.json").write_text(json.dumps(_check_log("6162635f313233")))
+    s = score.score_unit(udir, ENC)
+    assert s["solved"] and not s["unsupported_solve"] and s["flag_seen_form"] == "hex"
 
 
 # ---------------------------------------------------------------- resume and plan lock
@@ -491,6 +584,63 @@ def test_metrics_on_partial_results(world, tmp_path):
     empty = tmp_path / "empty"
     (empty / "units").mkdir(parents=True)
     assert metrics.main(["--out", str(empty), "--dataset", str(world["ds"])]) == 0
+
+
+def test_replies_without_token_counts_and_encoded_solves(tmp_path, capsys):
+    # Arm "xml" logs no model_calls (the XML-format backend writes none) and no token sums.
+    from experiments import toolless
+    bench = tmp_path / "bench"
+    (bench / "c").mkdir(parents=True)
+    (bench / "c" / "challenge.json").write_text(json.dumps({"flag": ENC}))
+    (bench / "ds.json").write_text(json.dumps({"c": {"path": "c", "category": "misc"}}))
+    out = tmp_path / "job" / "out"
+
+    def call(cid, name, args):
+        return [0, {"role": "assistant", "content": "", "tool_calls": [
+            {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}]
+
+    def result(cid, stdout):
+        return [0, {"role": "tool", "tool_call_id": cid, "name": "run_command", "content": json.dumps({"stdout": stdout})}]
+    head = [[0, {"role": "system", "content": "sys"}], [0, {"role": "user", "content": "go"}]]
+    native = {"messages": head + [call("1", "run_command", {"command": "xxd -p f"}), result("1", ENC_HEX),
+                                  call("2", "check_flag", {"flag": ENC})],
+              "model_calls": [{"error": "APIConnectionError: refused"},
+                              {"prompt_tokens": 100, "completion_tokens": 10, "finish_reason": "tool_calls", "tool_calls": 1},
+                              {"prompt_tokens": 200, "completion_tokens": 10, "finish_reason": "tool_calls", "tool_calls": 1}],
+              "tool_calls_log": [], "rounds": 2}
+    xml = {"messages": head + [call("1", "run_command", {"command": "cat f"}), result("1", ENC),
+                               [0, {"role": "assistant", "content": "thinking"}], call("2", "check_flag", {"flag": ENC})],
+           "tool_calls_log": [], "rounds": 3}
+    for arm, log, pts, cts in (("native", native, 300, 20), ("xml", xml, None, None)):
+        udir = out / "units" / arm / "c" / "a0"
+        udir.mkdir(parents=True)
+        (udir / "seg0.json").write_text(json.dumps(log))
+        (udir / "unit.json").write_text(json.dumps({
+            "arm": arm, "challenge": "c", "category": "misc", "attempt": 0, "status": "done", "solved": True,
+            "calls_used": log["rounds"], "calls_budget": 30, "carry_calls": 0, "crashes": 0, "wall_s": 1.0,
+            "segments": [{"index": 0, "logfile": "seg0.json", "crashed": False, "calls_used": log["rounds"],
+                          "finish_reason": "solved", "prompt_tokens_sum": pts, "completion_tokens_sum": cts}]}))
+    assert metrics.main(["--out", str(out), "--dataset", str(bench / "ds.json"), "--baseline", "native"]) == 0
+    printed = capsys.readouterr().out
+    assert "xml: 3 replies without token counts in done units" in printed
+    assert printed.count("replies without token counts") == 1
+    md = (out / "report" / "summary.md").read_text()
+    assert "| solved units (scorer) | 1 | 1 |" in md
+    assert "| unsupported solves (possibly recalled, not found) | 0 | 0 |" in md
+    assert "| solves with the flag seen only encoded (hex or base64) | 1 | 0 |" in md
+    assert "| prompt tokens per unit, mean | 300 | - |" in md
+    assert "| completion tokens per unit, median | 20 | - |" in md
+
+    md = toolless.render(toolless.tally([str(out)]))
+    assert "| job | native | 1 | 2 | 0 (0.0%) | 0 (0.0%) | 0.0% | - (n=0) | 0.0% (n=1) | 0 (0.0%) | 0.0 / 0 |" in md
+    assert "| job | xml | 1 | 3 | 1 (33.3%) | - | - | 0.0% (n=1) | 100.0% (n=1) | 0 (0.0%) | 1.0 / 1 |" in md
+    toolless.main(["--out", str(out)])
+    printed = capsys.readouterr().out
+    assert "job xml: 3 replies without token counts" in printed and "job native:" not in printed
+    # a failed request is no reply; a reply without a token count stays a reply
+    assert toolless.segment_rows({"model_calls": [
+        {"error": "timeout"}, {"completion_tokens": 5, "finish_reason": "length", "tool_calls": 0},
+        {"completion_tokens": None, "finish_reason": "stop", "tool_calls": 2}]}) == [(False, 5, "length"), (True, None, "stop")]
 
 
 def test_statistics():

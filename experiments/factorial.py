@@ -20,7 +20,8 @@ printed with every number.
 Outcomes:
   solved       the unit submitted the true flag (experiments/score.py)
   surfaced     the true flag, or its inner part of at least 6 characters, appeared in some
-               tool output of the unit, whether or not it was submitted
+               tool output of the unit, whether or not it was submitted; as plain text, or as
+               hex or base64 of its UTF-8 bytes (experiments.score.flag_form_matcher)
   calls_used   model calls charged to the unit (lower is cheaper)
 """
 from __future__ import annotations
@@ -148,6 +149,9 @@ def main(argv=None):
              "Per-challenge means over finished units; differences in percentage points for `solved` and "
              "`surfaced`, in model calls for `calls_used`; 95% bootstrap interval over challenges "
              f"({BOOT_DRAWS} draws, seed {BOOT_SEED}); exact two-sided sign test.", "",
+             "`surfaced`: the true flag, or its inner part of at least "
+             f"{score.INNER_MIN} characters, appeared in some tool output of the unit as plain text, or as "
+             "hex or base64 of its UTF-8 bytes; a solved unit always counts as surfaced.", "",
              "## Arms", "", "| arm | challenges | units | solved units | units with the flag in tool output | mean calls |",
              "|---|---|---|---|---|---|"]
     for arm in sorted(table):

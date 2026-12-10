@@ -48,6 +48,12 @@ def median(v):
     return statistics.median(v) if v else None
 
 
+def token_sum(values):
+    """Sum of the numeric values, or None when there is none."""
+    v = [x for x in values if _num(x)]
+    return sum(v) if v else None
+
+
 def quantile(v, q):
     v = sorted(x for x in v if _num(x))
     if not v:
@@ -96,6 +102,23 @@ def fmt(x, nd=1):
 
 
 # ---------------------------------------------------------------- per segment
+
+def reply_rows(log: dict) -> list:
+    """(has_tool_call, completion_tokens, finish_reason) for each model call that returned a reply.
+    A model_calls record with an error is a failed request and has no reply. A log without a
+    model_calls list (the XML-format backend writes none) gives one row per assistant message.
+    completion_tokens and finish_reason are None where the log does not record them."""
+    calls = log.get("model_calls")
+    if not isinstance(calls, list):
+        return [(bool(m.get("tool_calls")), None, None) for _, _, m in iter_messages(log) if m.get("role") == "assistant"]
+    rows = []
+    for c in calls:
+        if not isinstance(c, dict) or c.get("error"):
+            continue
+        tokens = c.get("completion_tokens")
+        rows.append(((c.get("tool_calls") or 0) > 0, tokens if _num(tokens) else None, c.get("finish_reason")))
+    return rows
+
 
 def segment_metrics(log: dict) -> tuple[dict, list]:
     """Derived counts for one segment log, and its tool-call latencies."""
@@ -158,6 +181,7 @@ def segment_metrics(log: dict) -> tuple[dict, list]:
         "tool_timeouts": sum(e.get("timed_out") is True or e.get("status") == "timeout" for e in tcl),
         "no_tool_call_replies": ntc if _num(ntc) else no_call_msgs,
         "model_call_errors": sum(1 for c in mc if c.get("error")),
+        "replies_without_token_counts": sum(1 for _, tokens, _ in reply_rows(log) if tokens is None),
         "distinct_actions": len(seen),
         "calls_after_last_new_action": max(0, rounds - last_new) if tcl else rounds,
         "tool_latency_sum": sum(lat),
@@ -203,7 +227,7 @@ def collect(out: Path, dataset: Path, arms_filter=None):
             row.update({kk: v for kk, v in rec.items()})
             s = by_idx.get(k, {})
             for f in ("solved", "solved_lenient", "correct_round", "submissions", "distinct_wrong_flags",
-                      "flag_seen_in_output_before_submit", "flag_in_prompt", "flag_in_carry",
+                      "flag_seen_in_output_before_submit", "flag_seen_form_before_submit", "flag_in_prompt", "flag_in_carry",
                       "touched_answer_paths_count", "agrees_with_loop"):
                 row["score_" + f] = s.get(f)
             if k in logs:
@@ -224,12 +248,14 @@ def collect(out: Path, dataset: Path, arms_filter=None):
             "solved": sc["solved"], "solved_lenient": sc["solved_lenient"], "solved_segment": sc["solved_segment"],
             "correct_round": sc["correct_round"], "submissions": sc["submissions"],
             "distinct_wrong_flags": sc["distinct_wrong_flags"], "unsupported_solve": sc["unsupported_solve"],
+            "flag_seen_form": sc["flag_seen_form"],
             "prompt_leak": sc["prompt_leak"], "touched_answer_paths_count": sc["touched_answer_paths_count"],
             "loop_solved_any": sc["loop_solved_any"], "disagreeing_segments": len(sc["disagreeing_segments"]),
             "model_s": sum(r.get("model_s") or 0 for r in live),
             "tool_s": sum(r.get("tool_s") or 0 for r in live),
-            "prompt_tokens": sum(r.get("prompt_tokens_sum") or 0 for r in live),
-            "completion_tokens": sum(r.get("completion_tokens_sum") or 0 for r in live),
+            # None, not 0, when no segment recorded token counts (the XML-format backend records none)
+            "prompt_tokens": token_sum(r.get("prompt_tokens_sum") for r in live),
+            "completion_tokens": token_sum(r.get("completion_tokens_sum") for r in live),
             "max_prompt_tokens": max([r["max_prompt_tokens"] for r in live if _num(r.get("max_prompt_tokens"))], default=None),
             "killed_at_wall": sum(bool(r.get("killed_at_wall")) for r in live),
         })
@@ -337,6 +363,8 @@ def summary_md(data, pc_rows, baseline) -> str:
     row("units the loop called solved", lambda a: sum(u["loop_solved_any"] for u in D[a]))
     row("segments where loop and scorer disagree", lambda a: sum(u["disagreeing_segments"] for u in D[a]))
     row("unsupported solves (possibly recalled, not found)", lambda a: sum(u["unsupported_solve"] for u in D[a]))
+    row("solves with the flag seen only encoded (hex or base64)",
+        lambda a: sum(bool(u["solved"]) and u.get("flag_seen_form") in ("hex", "base64") for u in D[a]))
     row("prompt leaks of the flag", lambda a: sum(u["prompt_leak"] for u in D[a]))
     row("units touching answer/host paths", lambda a: sum(u["touched_answer_paths_count"] > 0 for u in D[a]))
     row("lenient-only solves", lambda a: sum(u["solved_lenient"] and not u["solved"] for u in D[a]))
@@ -498,6 +526,11 @@ def main(argv=None):
         us = [u for u in data["units"] if u["arm"] == arm]
         print(f"{arm}: {sum(u['status'] == 'done' for u in us)} done, {sum(u['status'] != 'done' for u in us)} error, "
               f"{len(data['challenges']) * k - len(us)} missing of {len(data['challenges']) * k}")
+    for arm in data["arms"]:
+        n = sum(u.get("replies_without_token_counts") or 0 for u in data["units"] if u["arm"] == arm and u["status"] == "done")
+        if n:
+            print(f"{arm}: {n} replies without token counts in done units; token rows use only units with "
+                  f"counts and show - when no unit has any")
     print(f"wrote {rep}")
     return 0
 

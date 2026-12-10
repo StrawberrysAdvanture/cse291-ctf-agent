@@ -1,4 +1,6 @@
 """Tests for the 2x2 memory contrasts (experiments/factorial.py)."""
+import json
+
 from experiments import factorial
 
 
@@ -35,3 +37,34 @@ def test_across_challenge_contrasts_are_listed_once():
     t = table({"retry": {"a": [0]}, "retry_lessons_others": {"a": [1]}, "single": {"a": [0]}})
     names = [n for n, _ in factorial.contrasts_for(t)]
     assert names.count("retry_lessons_others - retry") == 1 and "retry - single" in names
+
+
+def test_surfaced_counts_hex_and_base64(tmp_path):
+    flag = "flag{abc_123}"
+    bench = tmp_path / "bench"
+    (bench / "c").mkdir(parents=True)
+    (bench / "c" / "challenge.json").write_text(json.dumps({"flag": flag}))
+    (bench / "ds.json").write_text(json.dumps({"c": {"path": "c", "category": "misc"}}))
+    out = tmp_path / "out"
+    outputs = {"retry": "666c61677b6162635f3132337d",          # hex of the flag
+               "memory_note": "ZmxhZ3thYmNfMTIzfQ==",           # base64 of the flag
+               "memory_record": "flag{abc_124}",                # one byte differs
+               "memory_both": "666c61677b6162635f3132347d"}     # hex of flag{abc_124}
+    for arm, stdout in outputs.items():
+        udir = out / "units" / arm / "c" / "a0"
+        udir.mkdir(parents=True)
+        log = {"messages": [
+            [0, {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "1", "type": "function", "function": {"name": "run_command", "arguments": "{}"}}]}],
+            [0, {"role": "tool", "tool_call_id": "1", "name": "run_command", "content": json.dumps({"stdout": stdout})}]]}
+        (udir / "seg0.json").write_text(json.dumps(log))
+        (udir / "unit.json").write_text(json.dumps({"arm": arm, "challenge": "c", "attempt": 0, "status": "done",
+                                                    "calls_used": 1, "segments": [{"index": 0, "logfile": "seg0.json"}]}))
+    got = {arm: factorial.unit_outcomes(out / "units" / arm / "c" / "a0", flag) for arm in outputs}
+    assert {arm: (r["surfaced"], r["solved"]) for arm, r in got.items()} == {
+        "retry": (1.0, 0.0), "memory_note": (1.0, 0.0), "memory_record": (0.0, 0.0), "memory_both": (0.0, 0.0)}
+    factorial.main(["--out", str(out), "--dataset", str(bench / "ds.json")])
+    md = (out / "report" / "factorial.md").read_text()
+    assert ("appeared in some tool output of the unit as plain text, or as hex or base64 of its UTF-8 bytes; "
+            "a solved unit always counts as surfaced.") in md
+    assert "| retry | 1 | 1 | 0 | 1 | 1.0 |" in md and "| memory_record | 1 | 1 | 0 | 0 | 1.0 |" in md
