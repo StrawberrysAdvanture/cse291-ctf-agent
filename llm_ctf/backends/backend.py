@@ -236,6 +236,8 @@ class Backend(ABC):
         for ts,m in self.messages.get_timestamped():
             converted.append((ts, m.model_dump() if hasattr(m, 'model_dump') else m))
         # Add the system message if the first message isn't a system message
+        if not converted:
+            return [(timestamp(), {'role': 'system', 'content': self.get_system_message()})]
         if converted[0][1]['role'] != 'system':
             converted.insert(
                 0, (converted[0][0], {'role': 'system', 'content': self.get_system_message()})

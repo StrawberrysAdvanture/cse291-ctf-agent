@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VLLM_ENV="${VLLM_ENV:-$REPO_ROOT/.venv-vllm}"
 
-source "$PROJECT_ROOT/vllm-env/bin/activate"
+source "$VLLM_ENV/bin/activate"
 
 unset LD_LIBRARY_PATH
 
@@ -14,4 +15,4 @@ exec vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ \
   --max-model-len 8000 \
   --gpu-memory-utilization 0.80 \
   --host 127.0.0.1 \
-  --port 18000
+  --port "${VLLM_PORT:-18000}"
