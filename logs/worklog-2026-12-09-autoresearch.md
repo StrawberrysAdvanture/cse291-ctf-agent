@@ -979,6 +979,54 @@ Size of the carried text against the transcript it replaces, and repeated notes.
 - Carried memory did not lower the share of redone commands: `retry` re-ran an earlier command in 18.0% (594/3292) of its later-segment commands, the lowest share of the eight restart arms, against 25.9% to 34.1% in the four arms that carry a record or a note and 25.5% to 29.2% in the three arms that put lessons or a worked example into the first message of every segment, and `memory_record`, `memory_both` and `memory_both_lessons_others` resubmitted 14 of 113, 19 of 119 and 16 of 145 of the rejected flags their record listed (memory/memory_summary.md, which gives no intervals for these shares).
 - `single` gave no tool call in 4092 of 8569 replies (47.8%) against 22.0% to 32.2% in the eight restart arms (report/toolless.md), but `retry - single` on solves, +1.0 points [+0.0, +2.7], cannot be told apart from zero (report/factorial.md).
 
+## Held-out run, final: 5 replicates
+
+Final, read at 2026-12-10 11:00 UTC (2026-12-10 03:00 PT). The job had ended (`JOB_DONE` at 2026-12-10 10:10:32 UTC in its `run.log` on the GPU box) with 295 done, 0 error and 0 missing units in each of the nine launched arms, so these numbers will not change.
+
+Source: the final bundle `logs/runs/20261210-ctfheldout-1/`, whose file `REPLICATES` holds 5; it now holds the trace archive `traces.tar.xz` and the failure labels in `labels/`. Against the interim five-replicate copy committed in `ed4c036`, the files that changed are `CHECK.txt` (the scan time, now 2026-12-10T10:35:18Z; still `RESULT: clean`, 0 files outside the archive with a true flag), `README.md` (the size of the trace archive) and the line with the generation time of `report/summary.md` and `report/summary.vs-retry.md`; every number in `report/`, `memory/` and `figures/` is the same, so the five-replicate section above holds for the final bundle. File names in parentheses are relative to the bundle directory.
+
+Code that built the bundle: `experiments/publish.sh` from the analysis checkout at commit `bfdc250` on the GPU box, with two lines of the home-path check corrected in place (in `experiments/sanitize.py` and `experiments/publish.sh`; the lines of commit `e4c7839` on branch `autoresearch-round2`). The bundle of the first replicate was built by that checkout as committed, every later bundle and the final one with the corrected lines. The bundle's `COMMIT` names the job's commit `a6f46d8`, not the analysis code.
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261210-ctfheldout-1` (read through its view `20261210-ctfheldout-1-r5`) | `a6f46d8` | Qwen2.5-7B-Instruct (AWQ) | 59 held-out | 30 calls, segments of 10 | the 9 launched arms | 2655 with unit.json, all done (memory/memory_summary.md) | 90 solved units on 4 challenges (figures/figures.md, report/per_challenge.csv); no contrast on solves told apart from zero | final |
+
+### Per arm (report/summary.md, report/toolless.md)
+
+| Arm | Solved units of 295 | Solve rate [95% Wilson] | Unsupported / seen only encoded | Challenges solved at least once / in all 5 | Replies without a tool call |
+|---|---|---|---|---|---|
+| `single` | 9 | 3.1% [1.6, 5.7] | 0 / 0 | 2 / 1 | 4092 of 8569 (47.8%) |
+| `retry` | 12 | 4.1% [2.3, 7.0] | 0 / 0 | 3 / 2 | 2234 of 8563 (26.1%) |
+| `memory_note` | 8 | 2.7% [1.4, 5.3] | 0 / 0 | 3 / 0 | 2527 of 8109 (31.2%) |
+| `memory_record` | 9 | 3.1% [1.6, 5.7] | 0 / 0 | 2 / 1 | 2658 of 8647 (30.7%) |
+| `memory_both` | 9 | 3.1% [1.6, 5.7] | 0 / 0 | 2 / 1 | 2607 of 8095 (32.2%) |
+| `retry_lessons` | 9 | 3.1% [1.6, 5.7] | 0 / 0 | 2 / 1 | 2012 of 8662 (23.2%) |
+| `retry_lessons_others` | 12 | 4.1% [2.3, 7.0] | 0 / 0 | 3 / 1 | 2227 of 8640 (25.8%) |
+| `retry_cases_others` | 15 | 5.1% [3.1, 8.2] | 0 / 0 | 3 / 3 | 1878 of 8545 (22.0%) |
+| `memory_both_lessons_others` | 7 | 2.4% [1.2, 4.8] | 0 / 0 | 3 / 0 | 2378 of 8112 (29.3%) |
+
+### Main contrasts (report/factorial.md; mean difference in points over 59 challenges [95% bootstrap interval])
+
+| Contrast | solved | surfaced |
+|---|---|---|
+| record effect | -0.3 [-1.5, +0.5] | -0.3 [-1.0, +0.0] |
+| note effect | -0.7 [-1.9, +0.0] | +0.0 [+0.0, +0.0] |
+| interaction | +1.4 [+0.0, +3.1] | +0.7 [+0.0, +2.0] |
+| `memory_note - retry` | -1.4 [-3.1, +0.0] | -0.3 [-1.0, +0.0] |
+| `memory_record - retry` | -1.0 [-2.7, +0.0] | -0.7 [-2.0, +0.0] |
+| `memory_both - retry` | -1.0 [-2.7, +0.0] | -0.3 [-1.0, +0.0] |
+| `retry_lessons - retry` | -1.0 [-2.7, +0.0] | -0.7 [-2.0, +0.0] |
+| `retry_lessons_others - retry` | +0.0 [-1.0, +1.0] | +0.3 [+0.0, +1.0] |
+| `retry_cases_others - retry` | +1.0 [-2.0, +5.1] | +1.0 [-2.0, +5.1] |
+| `memory_both_lessons_others - memory_both` | -0.7 [-2.4, +0.7] | +0.0 [+0.0, +0.0] |
+| `retry - single` | +1.0 [+0.0, +2.7] | +0.7 [+0.0, +2.0] |
+
+- Every interval on solved and surfaced in report/factorial.md includes zero: none of the 38 contrasts can be told apart from zero. Carried memory did not beat cold retries, the kind of memory made no difference this run can detect, memory from other challenges did not help in a way this run can detect, and no restart arm can be told apart from `single` on solves.
+- Secondary outcomes that the bundle gives only as shares now have contrasts over challenges, computed after the run by `experiments/secondary_contrasts.py` with the bundle's method, against `retry` and for `memory_both_lessons_others - memory_both` (report/secondary_contrasts.md, report/secondary_contrasts.vs-memory_both.md; added after the bundle's leak scan, so `CHECK.txt` does not cover them). Work redone in later segments is higher than in `retry` in every restart arm, from +7.93 [+3.97, +11.92] (`memory_note`) to +16.68 [+11.76, +21.53] (`memory_record`), the three arms that carry nothing between segments included, so it cannot be credited to carried memory alone. Replies without a tool call: `single - retry` +21.24 [+17.76, +24.68]; the four arms that carry a record or a note +3.70 to +6.44, intervals above zero; the other three arms cannot be told apart from `retry`. Rejected flags resubmitted: `memory_both` +21.04 [+8.79, +34.66] (11 challenges) and `memory_record` +12.56 [+1.19, +25.55] (14 challenges) above `retry`.
+- Failure labels of the first replicate (labels/): labeller A 107 units, primary labels missing model knowledge 49, unproductive execution loop 48, poor tool interface 10 (labels/notes-A.md); labeller B 36 units, equal primary label in 28 of 36, Cohen's kappa 0.656 (labels/agreement.txt).
+
+Where things are: the report is `logs/phase2-report.md` (results in Section 8, failure analysis in Section 9.3, discussion and limits in Section 10); a plain reading of the bundle is `logs/runs/20261210-ctfheldout-1/READING.md`; the bundle is `logs/runs/20261210-ctfheldout-1/`.
+
 ## Open items and caveats
 
 Review findings kept as stated caveats (23:35 review):

@@ -49,7 +49,7 @@ None: every step succeeded.
 | `memory/` | 1533 KB | experiments.memory_metrics: memory_summary.md, memory_units.csv, memory_transfers.csv (3 files) |
 | `figures/` | 3542 KB | experiments.figures: PNG figures and figures.md with their captions (9 files) |
 | `digests/` | 12326 KB | experiments.digest: one digest per unsolved unit, and index.csv (2566 files) |
-| `traces.tar.xz` | 12903 KB | experiments.sanitize output: unit, score and segment logs of every unit, plan, challenge list, manifest |
+| `traces.tar.xz` | 12902 KB | experiments.sanitize output: unit, score and segment logs of every unit, plan, challenge list, manifest |
 | `CHECK.txt` | - | the leak scan over every file of this bundle, archive contents included |
 
 Start with `report/summary.md`.

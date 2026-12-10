@@ -1,6 +1,6 @@
 # Experiment report
 
-Generated 2026-12-10 02:14:57 PST. Budget 30 model calls per unit; 5 attempts per (arm, challenge); 59 challenges. Verdicts are the independent scorer's (a check_flag call carrying the true flag). Error and missing units are excluded from rates.
+Generated 2026-12-10 02:32:17 PST. Budget 30 model calls per unit; 5 attempts per (arm, challenge); 59 challenges. Verdicts are the independent scorer's (a check_flag call carrying the true flag). Error and missing units are excluded from rates.
 
 ## Per arm
 
