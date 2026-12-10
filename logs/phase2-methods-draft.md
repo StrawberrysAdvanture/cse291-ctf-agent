@@ -7,15 +7,14 @@ Sections 1, 8, 9 and 10 hold placeholders; every unknown is written [[...]].
 Sources of every number: Appendix B. Rubric coverage: Appendix A. Memory sets as given: Appendix C.
 
 Open checks before submission:
-1. The launcher of the 7B server is not in the repository; Section 11 step 2 gives a command
-   reconstructed from the settings in the job log.
+1. Closed: the launcher of the 7B server is `experiments/serve_model.sh` (Section 11 step 2).
 2. The `run_command` tool description says "persistent across calls", while the prompt says
    background processes and shell variables do not persist (Sections 3.3, 3.4).
 3. Three numbers in Section 3.7 (12% after a reply with a tool call; 23 to 35% and 2.0 to 3.3 calls
    in the restart arms) come from the session brief, not from a file; the log has 9 to 16% per arm
    and retry 23.1% and 2.0.
-4. experiments/factorial.py and experiments/toolless.py read every segment log in a unit directory,
-   including segments that ended by an exception and were rerun (Section 10).
+4. Closed: experiments/factorial.py and experiments/toolless.py take the segment list from
+   `unit.json` and skip segments that ended by an exception and were rerun (commit fa87f6e).
 -->
 
 # Resource-Bounded CTF Agents, Phase 2: Memory Across Restarted Attempts
@@ -848,8 +847,8 @@ and 9 arms were completed.
   request counts as an attempt, not as a crash.
 - Calls made by a crashed segment are not charged, and since segments ended by an exception are
   rerun, a unit can make more model calls than its budget; crashed segments are counted per arm.
-  The contrast and tool-less scripts read every segment log in a unit directory, including those of
-  rerun segments, so their surfaced and tool-less counts include such segments.
+  The contrast and tool-less scripts read only the segments listed in `unit.json` as not crashed,
+  so a rerun segment's log does not enter their counts.
 - The equal budget is a maximum: `single` stops at its first context overflow or `give_up` with
   calls left, while the restart arms continue in a new segment; calls used per unit are reported.
 - Error and missing units are excluded from rates; the run is resumed until none remains.
@@ -891,13 +890,15 @@ and 9 arms were completed.
 
    With Docker: `docker build -t ctfenv . && docker build -t ctfenv-offline -f sandbox/Dockerfile.offline .`
 
-2. Serve the model. The launcher is not in the repository; this command, reconstructed from the
-   settings in the job log, is equivalent:
+2. Serve the model with `experiments/serve_model.sh`, the launcher the runs used with the
+   machine's paths replaced by variables. Its defaults are the settings of the 7B runs: weights
+   `Qwen/Qwen2.5-7B-Instruct-AWQ` served as `Qwen/Qwen2.5-7B-Instruct`, context 32,768 tokens,
+   GPU memory fraction 0.90, at most 64 sequences, seed 0, server-side tool-call parsing
+   (`--enable-auto-tool-choice --tool-call-parser hermes`), localhost port 18291, key read from
+   `$CTF_PROJECT_DIR/.vllm_key`. Prefix caching is on by default in vLLM 0.19.1, the version used.
 
    ```
-   vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ --served-model-name Qwen/Qwen2.5-7B-Instruct \
-       --max-model-len 32768 --gpu-memory-utilization 0.90 --max-num-seqs 64 --enable-prefix-caching \
-       --enable-auto-tool-choice --tool-call-parser hermes --host 127.0.0.1 --port 18291 --api-key <key>
+   CTF_PROJECT_DIR=<project dir> CTF_GPU=<index> bash experiments/serve_model.sh 2>&1 | tee serve.log
    ```
 
 3. One segment by hand:

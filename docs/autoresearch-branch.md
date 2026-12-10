@@ -95,14 +95,13 @@ Then either leave `CTF_SANDBOX` unset, and the harness uses Docker as before, or
 
 ### 4.2 Serve the model
 
-The launcher of the 7B server is not in the repository. This command is reconstructed from the settings recorded in the job log, as `logs/phase2-methods-draft.md` (section 11, step 2) states; check it against your vLLM version. The draft records vLLM 0.19.1 on one 48 GB GPU.
+`experiments/serve_model.sh` is the launcher the runs used, with the machine's paths replaced by variables. Its defaults are the settings of the 7B runs (vLLM 0.19.1 on one 48 GB GPU): weights `Qwen/Qwen2.5-7B-Instruct-AWQ` served as `Qwen/Qwen2.5-7B-Instruct`, context 32,768 tokens, GPU memory fraction 0.90, at most 64 sequences, seed 0, `--enable-auto-tool-choice --tool-call-parser hermes`, localhost port 18291. The header of the script lists the variables that change them.
 
 ```
-vllm serve Qwen/Qwen2.5-7B-Instruct-AWQ --served-model-name Qwen/Qwen2.5-7B-Instruct \
-    --max-model-len 32768 --gpu-memory-utilization 0.90 --max-num-seqs 64 --enable-prefix-caching \
-    --enable-auto-tool-choice --tool-call-parser hermes --host 127.0.0.1 --port 18291 \
-    --api-key "$(cat $CTF_PROJECT_DIR/.vllm_key)"
+CTF_PROJECT_DIR=<project dir> CTF_GPU=<index> bash experiments/serve_model.sh 2>&1 | tee serve.log
 ```
+
+The script creates the API key on first use in `$CTF_PROJECT_DIR/.vllm_key` (mode 600), refuses to start when the GPU already has a compute process, and tries twice.
 
 The plans fix the endpoint at `http://127.0.0.1:18291/v1`. The served name must equal `CTF_MODEL` (the q7b configs name `Qwen/Qwen2.5-7B-Instruct`). `box_run.sh` reads the key from `$CTF_PROJECT_DIR/.vllm_key` and the runner passes it to each solver only as `VLLM_API_KEY`; a plan whose `env` section holds that key is refused.
 
