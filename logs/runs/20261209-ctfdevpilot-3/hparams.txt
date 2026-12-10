@@ -1,0 +1,71 @@
+RUNTIME_HPARAMS_BEGIN
+job=20261209-ctfdevpilot-3 started=2026-12-09T23:28:57Z concurrency=16 extra=--only-arm single
+commit=64544fc9f642c3fb0fc14a876fa65508d27b6ba6 dirty_files=0
+plan_source=experiments/plans/dev_arms.yaml plan_sha256=a788a35439aba12a
+plan| # Development-list comparison: the Phase 1 reference (no output cap), the simple agent, cold
+plan| # retries, restarts with carried facts, and the two ablations of the carried block.
+plan| # Used to check the mechanism and to fix the budget B and the segment size S before the
+plan| # held-out run. Development list only; not evidence for the mechanism.
+plan| # Launch with CTF_MODEL, CTF_BASE_CONFIG, CTF_B (model calls per unit), CTF_S (calls per segment)
+plan| # CTF_K (units per arm and challenge) and CTF_DEV_LIST (dev-static.txt or pilot-12.txt) set;
+plan| # --only-arm selects arms.
+plan| dataset: ${CTF_PROJECT_DIR}/bench/NYU_CTF_Bench/development_dataset.json
+plan| challenges: ${CTF_DEV_LIST}
+plan| attempts: ${CTF_K}
+plan| budget_calls: ${CTF_B}
+plan| segment_wall_s: 1500
+plan| min_segment_calls: 5
+plan| endpoint: http://127.0.0.1:18291/v1
+plan| key_file: ${CTF_PROJECT_DIR}/.vllm_key
+plan| solver: [${CTF_PROJECT_DIR}/tools/harness-env/bin/python, llm_ctf_solve.py]
+plan| order_seed: 291
+plan| env:
+plan|   CTF_MODEL: ${CTF_MODEL}            # served model name, set when the job is launched
+plan|   CTF_SANDBOX: bwrap
+plan|   CTF_ROOTFS: ${CTF_PROJECT_DIR}/sandbox/rootfs
+plan|   CTF_SANDBOX_HOMES: ${CTF_PROJECT_DIR}/runs/sandbox-homes
+plan|   CTF_BWRAP: ${CTF_PROJECT_DIR}/tools/bin/bwrap
+plan|   CTF_GHIDRA: ${CTF_PROJECT_DIR}/tools/ghidra_11.0.1_PUBLIC/support/analyzeHeadless
+plan|   CTF_JAVA_HOME: ${CTF_PROJECT_DIR}/tools/harness-env
+plan|   CTF_GHIDRA_USERHOME: ${CTF_PROJECT_DIR}/cache/ghidra-home
+plan|   CTF_DECOMP_CACHE: ${CTF_PROJECT_DIR}/cache/decomp
+plan|   CTF_MAX_CMD_TIMEOUT: "300"
+plan|   GHIDRA_TIMEOUT: "300"
+plan|   TMPDIR: ${CTF_PROJECT_DIR}/cache/tmp
+plan| arms:
+plan|   - {name: single_nocap,    config: config/a6000/nocap.yaml, segment_calls: ${CTF_B}, max_segments: 1, carry: none}
+plan|   - {name: single,          config: ${CTF_BASE_CONFIG},      segment_calls: ${CTF_B}, max_segments: 1, carry: none}
+plan|   - {name: retry,           config: ${CTF_BASE_CONFIG},      segment_calls: ${CTF_S}, carry: none}
+plan|   - {name: restart,         config: ${CTF_BASE_CONFIG},      segment_calls: ${CTF_S}, carry: facts}
+plan|   - {name: restart_summary, config: ${CTF_BASE_CONFIG},      segment_calls: ${CTF_S}, carry: summary}
+plan|   - {name: restart_nocmds,  config: ${CTF_BASE_CONFIG},      segment_calls: ${CTF_S}, carry: facts_nocmds}
+config=config/a6000/coder.yaml sha256=52b30f7d9b7cab2f
+config|   max_rounds: 60
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "qwen3-coder-30b-a3b"   # overridden by CTF_MODEL from the plan
+config|   temperature: 0.7
+config|   top_p: 0.8
+config|   max_tokens: 4096
+config|   result_format: json
+config|   # The team's Phase 2 finding carried into every arm: tool output is cut to its head and tail
+config|   # (llm_ctf/conversation.py cap_output). Without it one large output ends an attempt, which
+config|   # config/a6000/nocap.yaml keeps as the Phase 1 reference.
+config|   max_output_tokens: 2000        # per tool output, estimated tokens
+config|   max_reply_output_tokens: 4000  # all outputs of one reply together
+config|   # The team's error hints (llm_ctf/guidance.py): a failed call's result says how to fix it,
+config|   # for example the list of function names when a decompile names a function that is not there.
+config|   error_hints: true
+config=config/a6000/nocap.yaml sha256=55e415056acd7e50
+config|   max_rounds: 60            # the runner passes the exact budget with --model-call-budget
+config|   max_cost: 1000
+config|   backend: "vllm_native"
+config|   model: "qwen3.5-9b"       # --served-model-name of the vLLM server
+config|   temperature: 0.6
+config|   top_p: 0.95
+config|   max_tokens: 4096          # one reply, reasoning included
+config|   enable_thinking: true
+config|   result_format: json
+served_models="id":"qwen3-coder-30b-a3b"
+rootfs=ctfenv-offline bwrap=bubblewrap 0.13.1 carry_model=qwen3-coder-30b-a3b
+RUNTIME_HPARAMS_END
