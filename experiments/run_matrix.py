@@ -283,6 +283,11 @@ class Runner:
         triples = [(a["name"], c, k) for a in self.arms for c in self.challenges
                    for k in range(self.plan["attempts"])]
         random.Random(self.plan["order_seed"]).shuffle(triples)
+        if self.plan.get("order") == "by_attempt":
+            # Attempt 0 of every arm and challenge first (shuffled among themselves), then
+            # attempt 1, and so on: a run that is stopped early still holds complete
+            # replicates of the whole design instead of a random part of each.
+            triples.sort(key=lambda t: t[2])      # stable: keeps the shuffled order within an attempt
         return triples
 
     def challenge_info(self, chal):

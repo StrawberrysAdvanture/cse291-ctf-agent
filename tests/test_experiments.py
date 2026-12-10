@@ -509,3 +509,20 @@ def test_segment_ended_by_an_exception_is_a_crash_not_an_unsolved_attempt(tmp_pa
     assert "error" in run_matrix.INVALID_FINISH and "unknown" in run_matrix.INVALID_FINISH
     assert "killed" not in run_matrix.INVALID_FINISH and "max_rounds" not in run_matrix.INVALID_FINISH
     assert run_matrix.endpoint_alive("http://127.0.0.1:9/v1", "k") is False
+
+
+def test_by_attempt_order_runs_whole_replicates_first():
+    # With order: by_attempt every (arm, challenge) pair gets attempt 0 before any pair gets attempt 1.
+    import random
+    from experiments import run_matrix
+
+    class Stub:
+        arms = [{"name": "a"}, {"name": "b"}]
+        challenges = ["c1", "c2", "c3"]
+        plan = {"attempts": 3, "order_seed": 291, "order": "by_attempt"}
+    order = run_matrix.Runner.units(Stub())
+    attempts = [k for _, _, k in order]
+    assert attempts == sorted(attempts) and len(order) == 18
+    assert len({(a, c) for a, c, k in order[:6]}) == 6
+    Stub.plan = {"attempts": 3, "order_seed": 291}
+    assert [k for _, _, k in run_matrix.Runner.units(Stub())] != sorted(attempts)
