@@ -1,0 +1,296 @@
+# Work log — 2026-12-09 to 2026-12-10, branch `autoresearch`
+
+Purpose of the branch: compare, at an equal budget of model calls, what a restarted attempt carries (nothing, a record built by code, the model's own note, both, or memory from other challenges) for the team's model, Qwen2.5-7B-Instruct (AWQ), on file-only NYU CTF Bench challenges. The branch starts from `jacky`; `docs/autoresearch-branch.md` describes its contents and how to reproduce a run.
+Compute: one RTX A6000 (48 GB) on a shared academic machine. The account may not use Docker there, so the agent's tools run in a rootless bubblewrap sandbox without network, and only challenges that need no server are used.
+Deadline: experiments run until 2026-12-10 09:00 PT (17:00 UTC); the report is due by then.
+How to read the entries:
+- Times are UTC. Each section heading also gives Pacific time (PT, UTC-8) in parentheses.
+- "Development" means the development split. Development numbers were used to build and check the mechanisms and are never evidence for the final comparison. Pilots on models other than the 7B are context only.
+- "Interim" means the numbers were read before the job finished. "Final" means the job had finished or had been stopped, so its numbers will not change.
+- A unit is one attempt of one arm on one challenge. It is made of one or more segments (each a fresh sandbox and conversation) that share the unit's budget of model calls.
+- Only the held-out job `20261210-ctfheldout-1` produces evidence for the comparison (section "Held-out run").
+
+## 1. Mapping the teammates' branches and the literature: 2026-12-09 21:45 UTC (13:45 PT)
+
+21:45. Project direction (2026-12-09): map the team repository, start a new branch, and run experiments without further input until 2026-12-10 09:00 PT.
+Project direction (2026-12-09), the same day: one A6000 for experiments; at most 200 GB of project storage; as many subagents as needed; results logged in the repository on the new branch and pushed as they arrive.
+
+21:45. The teammates' branches `aws-gpu-runner`, `jacky` and `phase1-phase2` were checked out read-only beside the clone.
+
+22:13. Three subagents wrote a map of `aws-gpu-runner` and `jacky`, a map of `phase1-phase2`, and a literature review. These maps are kept in the project's own records, not in this repository.
+
+The team's state as the maps found it:
+- Qwen2.5-7B-Instruct with XML tool calls solved 0 of 57 development challenges on AWS (two paired runs) and 1 of 20 held-out challenges (1 of 60 attempts).
+- There was no arm with fixed retries, no memory across attempts, and no comparison at an equal budget.
+- The options added in the last commit of `phase1-phase2` had never been run on a challenge.
+
+The work below adds those parts: restarted attempts, memory carried across them, and a runner that gives every arm the same budget.
+
+Jobs: none.
+
+## 2. Sandbox and harness: 2026-12-09 21:50 UTC (13:50 PT)
+
+21:50. Finding: Docker is installed on the lab's GPU machines, but the account is not in the `docker` group, and podman, apptainer and udocker are not available. Unprivileged user namespaces work on the GPU box (`unshare --user --map-root-user --net --mount --pid` succeeded).
+
+Decision: the agent's tools run in a rootless bubblewrap sandbox, and only file-only challenges are used. Reason: no container runtime is available to the account, and the sandbox starts no challenge services.
+
+22:35. Branch `autoresearch` created from `jacky`. Added (commit `e523cbc` and the commits after it):
+- the rootless sandbox `llm_ctf/sandbox.py`; files cross its boundary only as byte streams through commands run inside it;
+- a vLLM backend with native tool calling;
+- an exact budget of model calls;
+- carried-facts input for restarted attempts (`experiments/facts.py`);
+- a log entry per tool call and a stuck detector;
+- Ghidra restricted to the files the agent was given.
+
+The repository's 124 unit tests pass on the GPU box.
+
+22:45. Sandbox image built without Docker by a subagent: Charliecloud 0.38 `ch-image build --force=seccomp` from the repository's `Dockerfile` plus `sandbox/Dockerfile.offline`, 6.2 GB, run with bubblewrap 0.13.1. 11 checks pass: tools present, no network, no host files, read-only root, writable home, kill on timeout. Build script, notes and smoke log: `sandbox/build_rootfs.sh`, `sandbox/BUILD-NOTES.md`, `sandbox/smoke_test.sh`, `sandbox/smoke_test.log` (commits `58f905a`, `0fcadc1`).
+
+22:50. Finding: with the reasoning phase on (Qwen3.5-9B, section 3), every second reply after a tool result put its tool call inside the unclosed reasoning block, so the server returned no tool call (5 and 6 of 12 probes). Cause: the Qwen3.5 chat template expects the reasoning of earlier replies inside a tool-call chain; vLLM 0.19.1 takes it in the field `reasoning` and ignores `reasoning_content`.
+
+Mistakes and failures, with what was changed:
+- The earlier Ghidra tools found binaries with a glob over the challenge directory, so they could decompile files that were never handed to the agent. They now accept only the given files.
+- Tool calls lost inside the reasoning block: fixed in the native backend (commit `cc1e365`). After the fix 0 of 12 probes lost a call. Tool calls left inside reasoning text are recovered and counted.
+
+Jobs: none (the probes ran against the model servers of section 3).
+
+## 3. Model serving and the first pilots: 2026-12-09 22:11 UTC (14:11 PT)
+
+All servers ran vLLM 0.19.1 on the one A6000. Three models were piloted on the same 12 development challenges (the pilot list, `config/challenges/a6000/pilot-12.txt`) before the project direction of section 6 fixed the model. These pilots are context only.
+
+Model servers:
+
+| Job | Model (served name) | Settings | Outcome | Status |
+|---|---|---|---|---|
+| `20261209-ctfserve-1` | `Qwen/Qwen3.5-9B` (`qwen3.5-9b`) | 32,768-token context; native tool calls, parser `qwen3_coder`, reasoning parser `qwen3` | Launched 22:11:24, answered at 22:18. Probe: tool calls parse, the tool-result turn works, 16 concurrent requests gave 544 tokens/s in total (34 tokens/s each). Stopped at 22:30 to add multi-token prediction (MTP). | final |
+| `20261209-ctfserve-2` | same | MTP; memory fraction 0.95 | Failed at startup: out of memory at sampler warmup. | final |
+| `20261209-ctfserve-3` | same | memory fraction 0.90; at most 64 sequences; MTP with 2 speculative tokens | Running from 22:36. 649 tokens/s at 16 concurrent requests (544 before); KV cache 178,976 tokens (201,168 before). | final |
+| `20261209-ctfserve-4` | `Qwen/Qwen3.6-35B-A3B-FP8` (official FP8 build, 33.9 GiB loaded) | no MTP | Worked; KV cache 126,720 tokens. Stopped to add MTP. | final |
+| `20261209-ctfserve-5` | same | memory fraction 0.94; 32 sequences; MTP | Stopped with an out-of-memory error when the first 16 requests arrived; the pilot `20261209-ctfdevpilot-1` ended with it. | final |
+| `20261209-ctfserve-6` | same | memory fraction 0.90; 16 sequences; prefill batches of 4,096 tokens; MTP; KV cache 72,896 tokens | Stress test with 24 workers and 12k-token prompts: 48 of 48, no memory error. Served `20261209-ctfdevpilot-2`. | final |
+| `20261209-ctfserve-8` | Qwen3-Coder-30B-A3B-Instruct-FP8 | memory fraction 0.90; 32 sequences; KV cache 136,528 tokens | Named in the 23:42 decision as the server for all later Coder-model runs. | final |
+
+The log has no entry for a server job numbered 7. At 22:37 `ctfserve-3` was recorded as the serving setup for all later experiments; the model changes below replaced it.
+
+Pilot jobs (development split, pilot list of 12 challenges):
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261209-ctfsmoke-1` | not in the log | Qwen3.5-9B, no output cap | pilot list, 12 | 24 calls | `single` (the plan `experiments/plans/smoke.yaml` also has `restart2`) | 10 of 24, then stopped | Pipeline validation, not a result. Runner, scorer and report all worked on real units. `single`: 2 of 8 units solved. 3 of 8 `single` units ended after one or two calls because one command printed a file larger than the 32k context. | final (stopped) |
+| `20261209-ctfdevpilot-1` | not in the log | Qwen3.6-35B-A3B-FP8 | pilot list, 12 | — | — | 0 model calls | Ended with server `ctfserve-5`. Not a result. | final |
+| `20261209-ctfdevpilot-2` | not in the log | Qwen3.6-35B-A3B-FP8 | pilot list, 12 | 30 calls | `single`, reasoning on versus off | 11 | 3 of 11 units solved (reasoning on 2 of 5, off 1 of 6). 240k to 270k prompt tokens per unit; about 55 units per hour. | final (stopped) |
+| not in the log | not in the log | Qwen3-Coder-30B-A3B-Instruct-FP8 | pilot list, 12 | 30 calls | `single` | 24 | 6 of 24 units solved (3 challenges, both units each). 159k prompt tokens per unit with an 85 to 90 percent prefix-cache hit rate; 24 units in 12.7 minutes. | final |
+
+Published records of two pilots: `logs/runs/20261209-ctfsmoke-1/` and `logs/runs/20261209-ctfdevpilot-3/`. The second is a Coder-model pilot on the pilot list; the project log does not give the Coder pilot's job id, the bundle's `README.md` does.
+
+22:56. Finding from the smoke job: one large tool output can fill the whole 32k context and end a unit after one or two calls.
+Decision: the team's output cap (2,000 tokens per output) is part of the base configuration of every arm. `config/a6000/nocap.yaml` is kept as the Phase 1 reference without the cap.
+
+23:00. Finding: vLLM has no prefix caching for the Qwen3.5/3.6 model class (hybrid linear attention). It is `enable_prefix_caching=False` in 0.19.1, and the class still lacks the interface in 0.35.0 on GitHub. Every model call re-reads the whole conversation, so prefill sets the pace: about 5,000 tokens/s for Qwen3.5-9B and 5,500 to 9,000 for Qwen3.6-35B-A3B on the A6000.
+Decision: budgets and the number of units are planned around prompt tokens, not only model calls.
+
+23:42. Decision: the Coder model is used for every run from this point (server `ctfserve-8`). Reasons given: the same solved set, about 2.3 times the throughput, no memory failures. The project direction of 23:50 (section 6) replaced this decision.
+
+Mistakes and failures, with what was changed:
+- `ctfserve-2` ran out of memory at startup with memory fraction 0.95. The next server used 0.90.
+- `ctfserve-5` ran out of memory under load with memory fraction 0.94 and 32 sequences, and the pilot `ctfdevpilot-1` ended with it (0 model calls, not a result). `ctfserve-6` used 0.90, 16 sequences and prefill batches of 4,096 tokens, and passed a stress test before it served a pilot.
+- The smoke job ran without an output cap and lost 3 of 8 `single` units to one oversized output. The cap is now in every arm's base configuration.
+- The 23:42 entry gave 30 calls for all three pilots. Correction at 23:56: the Qwen3.5-9B pilot was the smoke plan at 24 calls per unit; the other two ran at 30. The table above uses the corrected values.
+
+## 4. The equal-budget runner and the scorer: 2026-12-09 22:56 UTC (14:56 PT)
+
+What was built (commits `f63f319`, `bac8570`, `97e21f7`, `b2f7436`):
+- a runner, `experiments/run_matrix.py`, that runs every arm as units of segments and charges every unit the same budget of model calls;
+- an independent scorer, `experiments/score.py`, that counts a solve only when a `check_flag` call carries the true flag from the benchmark checkout; the agent loop's own `solved` field is not used;
+- a metrics report, `experiments/metrics.py`, and the plans under `experiments/plans/`.
+
+Unit, segment and budget rules in detail: `docs/autoresearch-branch.md`, sections 3 and 7.
+
+Reason: the team's earlier comparisons had no equal budget (section 1). An arm that restarts has to spend the same number of model calls as the single long attempt; otherwise a difference in solves can come from the budget alone.
+
+22:56. `20261209-ctfsmoke-1` (section 3) was the pipeline check: runner, scorer and report all worked on real units. It is not a result.
+
+23:35. Independent code review by a subagent, verdict "fix first".
+- The finding it marked as blocking, a model-server outage recorded as an unsolved attempt, had already been fixed in `97e21f7`: a segment ended by an exception is rerun, not counted.
+- Fixed after the review in `b2f7436`: the note arm paid for a note it could not use; two runners could write to one output directory; the per-segment wall limit was raised so that it only catches hangs.
+- No sandbox escape was found with hostile commands.
+- Left as is and to be stated in the report: the calls of a crashed segment are not charged; a wall kill during a hung request counts as an attempt.
+
+Mistakes and failures, with what was changed:
+- A model-server outage could be recorded as an unsolved attempt (the review's blocking finding). Fixed before the review in `97e21f7`: a segment ended by an exception is rerun and not counted.
+- The note arm paid for a note it could not use, and two runners could share one output directory. Both fixed in `b2f7436`.
+
+Jobs: none besides the smoke job of section 3.
+
+## 5. The memory mechanisms: 2026-12-09 23:35 UTC (15:35 PT)
+
+23:35. Project direction (2026-12-09): focus the optimizations on memory improvement mechanisms, for example summarizing earlier attempts so that the model's context can hold what other models did; prefer changes that are theory-based or intuitive over engineering changes.
+
+Decision (commit `d16b14b`): the comparison is a 2x2 design of what a restart carries, with the single long attempt as reference.
+
+| Arm | What a restart carries |
+|---|---|
+| `retry` | nothing (cold retry) |
+| `memory_note` | the model's own structured note |
+| `memory_record` | a record built by code from what the environment returned |
+| `memory_both` | the record and the note |
+| `single` | no restart: one long attempt with the whole budget (reference) |
+
+Reason: a restart needs a short replacement for its history. One part of that history can be copied from the transcript without error (what the environment showed, what was tried). The other part only the model can write (its hypotheses and plan), and it may be wrong. The 2x2 separates the two parts.
+
+What each carry contains: `docs/autoresearch-branch.md` section 3 and `logs/phase2-methods-draft.md` section 5. Code for memory across challenges (lessons from other challenges' records) is in commit `77eb3e1`; its arms were fixed in section 8.
+
+23:44:21. First development round of the comparison, on the Coder model:
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261209-ctfdevmem-1` | not in the log | Qwen3-Coder-30B-A3B-Instruct-FP8 | 28 development | 45 calls, segments of 15 | `single`, `single_nocap`, `retry`, `memory_note`, `memory_record`, `memory_both` | 336 planned (28 x 6 x 2), 28 at a time; stopped after 5 of 336 | Stopped when the model changed (section 6). Not a result. | final (stopped) |
+
+`single_nocap` is the single attempt without the output cap, the Phase 1 reference.
+
+## 6. The switch to the team's 7B model: 2026-12-09 23:50 UTC (15:50 PT)
+
+23:50. Project direction (2026-12-09): run the experiments on the 7B model, because that is the model the team will use, and use the same model as the team's other experiments.
+
+The team's experiments serve `Qwen/Qwen2.5-7B-Instruct-AWQ` under the name `Qwen/Qwen2.5-7B-Instruct` with a 32,768-token context (`aws/ctf-aws.sh`, `docs/local-setup.md`). Changes made:
+- The Coder-model round `20261209-ctfdevmem-1` was stopped after 5 of 336 units; it is not a result.
+- A new server, `20261209-ctfserve-9`, serves those weights (downloaded to the project's model cache, 5.2 GB) with native tool calls through the `hermes` parser.
+- Configs `config/a6000/q7b*.yaml` (commit `a313ed3`).
+- The pilots on the other three models stay in the record as context only.
+
+| Job | Model (served name) | Settings | Outcome | Status |
+|---|---|---|---|---|
+| `20261209-ctfserve-9` | `Qwen/Qwen2.5-7B-Instruct-AWQ` (`Qwen/Qwen2.5-7B-Instruct`) | vLLM 0.19.1; `awq_marlin` kernels chosen by the server; weights 5.2 GiB on the card; context 32,768; memory fraction 0.90; at most 64 sequences; prefix caching on; KV cache 677,488 tokens; tool-call parser `hermes` | Probe: tool calls parse and the tool-result turn works. Under the development round's load: about 500 to 680 generated tokens/s over 37 to 39 running requests; prefix-cache hit rate 86 to 93 percent. | final |
+
+A watchdog runs beside the server. It restarts the server's launcher at most 5 times if the endpoint stays down and the launcher is gone. The log records no later server job.
+
+23:56. Correction to the 23:42 entry: the Qwen3.5-9B pilot was the smoke plan at 24 calls per unit; the other two pilots ran at 30.
+
+## 7. Development rounds on the 7B and what they changed: 2026-12-09 23:56 UTC (15:56 PT)
+
+All jobs in this section ran on development challenges. None of their numbers is evidence for the final comparison.
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261209-ctfdevmem7b-1` | `a313ed3` | Qwen2.5-7B-Instruct (AWQ); replies up to 2,048 tokens | 28 development | 45 calls, segments of 15 | `single`, `single_nocap`, `retry`, `memory_note`, `memory_record`, `memory_both` | 336 planned (28 x 6 x 2), 40 at a time; stopped after 12 of 336 | 0 of 12 units solved. 28 of 770 replies (3.6%) ran to the reply cap and made up 35% of all generated tokens; 199 of 770 replies (26%) called no tool; the median reply was 135 tokens. | final (stopped) |
+| `20261210-ctfdevmem7b-2` | not in the log | Qwen2.5-7B-Instruct (AWQ); replies up to 1,024 tokens | 28 development | 30 calls, segments of 10 | the same six | 168 planned (28 x 6 x 1); read at 95 of 168 | Solved units per arm in the table below. | interim |
+| `20261210-ctfdevnudge-1` | not in the log (nudge config: `e81d54e`) | Qwen2.5-7B-Instruct (AWQ) | pilot list, 12 | 30 calls | `single` with the no-tool nudge | first 5 units | Replies without a tool call 24.0% (47.0% without the nudge); none cut at the cap; P(no tool call after a reply without one) 58.8% (93.4% without). | interim |
+| `20261210-ctfdevnudge-1` | as above | as above | pilot list, 12 | 30 calls, one unit per challenge | `single` with the no-tool nudge | 12 | 0 of 12 solved. Replies without a tool call 39.8% (139 of 349), against 47.0% without the nudge in the development round (interim). P(none after none) 74.0% against 93.4%. Calls inside tool-less runs of two or more 30.7% against 45.9%. Longest tool-less run per segment 8.4 on average against 12.7. 56.7% of tool calls repeated an earlier call; 62% of model calls came after the last new distinct action. | final |
+| reported in the `ctfdevnudge-1` entry | not in the log | Qwen2.5-7B-Instruct (AWQ), team XML tool-call format; no cap, no hints, no nudge | pilot list, 12 | 30 calls | reference arm in the team's XML format | 12 | 1 of 12 solved (`2013q-msc-networking_2` at call 7); 48.8 replies without a tool call per 100 model calls; 74.6% repeated tool calls. | final |
+
+00:10:36 (2026-12-10). `20261209-ctfdevmem7b-1` stopped after 12 of 336 units. The card was at 100% utilisation at its 300 W power cap, at about 540 generated tokens/s with the AWQ weights, about 10,000 model calls per hour.
+Decision: the reply cap goes back to the team's 1,024 tokens (commit `80c5466`). Reason: replies that ran to the 2,048-token cap were 3.6% of replies but 35% of generated tokens. The round was relaunched with one unit per arm and challenge and 30 calls in segments of 10, as `20261210-ctfdevmem7b-2`.
+
+00:42. `20261210-ctfdevmem7b-2`, interim at 95 of 168 units:
+
+| Arm | Solved units (interim) |
+|---|---|
+| `single` | 0 of 13 |
+| `single_nocap` | 1 of 17 |
+| `retry` | 0 of 18 |
+| `memory_note` | 2 of 13 |
+| `memory_record` | 1 of 18 |
+| `memory_both` | 0 of 16 |
+
+- The three memory-arm solves all happened in a later segment (segment 2, 2 and 1).
+- The scorer flags the `memory_note` solve of `2013q-msc-networking_1` as unsupported: the flag was submitted after only hex payload had appeared in tool output.
+- Replies without a tool call (`experiments/toolless.py`, interim): `single` 47.0% of replies, 45.9% of calls inside tool-less runs of two or more, longest run per segment 12.7 on average (max 30); `retry` 23.1% and 2.0 (the log gives these two figures for `retry` without labels).
+- P(no tool call after a reply without one) was 78 to 96 percent, against 9 to 16 percent after a reply with one.
+- Server-side rate over one minute: 91 requests (5,500 per hour); 15% of them were cut at the 1,024-token cap, all of those tool-less.
+
+00:42. Decision: the base configuration of every arm gains the team's nudge after a reply without a tool call (commit `e81d54e`). It was checked on 5 `single` units of the pilot list in `20261210-ctfdevnudge-1` (interim row above). The analysis script for tool-less replies is commit `6563716`.
+
+01:12:02. `20261210-ctfdevnudge-1` finished. It shared the GPU with two other jobs, so its times are not comparable. The first 5 units had shown 24.0% tool-less replies; the full 12 show a smaller effect (39.8%).
+
+Mistakes and failures, with what was changed:
+- The first 7B configs allowed replies of 2,048 tokens, twice the team's cap. Replies at the cap took 35% of generated tokens. The cap is back at 1,024 (`80c5466`), and `config/a6000/q7b.yaml` records the reason.
+- Replies without a tool call came in runs: after one, the next reply also had none in 78 to 96 percent of cases. The no-tool nudge is now in the base configuration (`e81d54e`).
+- `20261210-ctfdevmem7b-2` ran without the nudge, so its tool-less figures come from a base configuration that differs from the held-out one.
+- The nudge check read 5 units and showed a larger effect than the full 12 units did. The final row is the one to use.
+
+## 8. The held-out design and the memory sets: 2026-12-10 00:12 UTC (2026-12-09 16:12 PT)
+
+00:12. Held-out design written before any held-out unit ran:
+- Model: Qwen2.5-7B-Instruct (AWQ); 30 model calls per unit in segments of 10.
+- Arms: `single`, `retry`, `memory_note`, `memory_record`, `memory_both` (the 2x2, with `single` as the reference); `retry_lessons` and `memory_both_lessons` (lessons the 7B distils from its own development attempts); `retry_lessons_others` (lessons the 7B distils from the other models' development pilots).
+- Challenges: 59 file-only held-out challenges (`config/challenges/a6000/variant-with-boxonly/heldout-static.txt`).
+- Units: 5 per arm and challenge if the development round confirmed about 10,000 calls per hour, else 4.
+- Primary outcome: per-challenge solve fraction, scored by `experiments/score.py`.
+- Secondary outcomes, named then because solves would be few with this model: whether the true flag appeared in tool output during the unit, work redone in later segments, rejected flags resubmitted, calls after the last new action (`experiments/memory_metrics.py`, `experiments/metrics.py`).
+
+00:42. Decision: three kinds of memory across challenges, besides the 2x2 of memory within a challenge:
+- `retry_lessons`: lessons the 7B distils from its own development records;
+- `retry_lessons_others`: lessons it distils from the other models' development pilots (14 model calls, delivered);
+- `retry_cases_others`: one worked example per category, built by code from another model's solved development unit;
+- `memory_both_lessons_others` combines both levels: the `memory_both` carry plus the lessons from other models.
+
+Arms and memory code: commits `43f41d5`, `3edb40d`, `f20fa5c`.
+
+00:42. Decision: the held-out run is ordered replicate by replicate (commit `de3a74c`), so that it can be read after any whole replicate.
+
+Memory sets, all built before launch and committed (commits `16e7672`, `f20fa5c`, `a6f46d8`):
+
+| Memory set | Built from | Written by | Model calls | Notes |
+|---|---|---|---|---|
+| `memory/lessons/dev` | 99 of the 7B's own development records | the 7B | 23 | 1 lesson dropped by the code filter. The general lessons are poor (two are about asking for help and saving work); they were kept as produced. |
+| `memory/lessons/dev_other_models` | 43 records of the other models | the 7B | 14 | none dropped |
+| `memory/cases/dev_other_models` | one solved case per category from other models' development units | code | — | `rev` has no solved development unit and falls back to the forensics case. |
+
+Changes between the 00:12 design and the launch (the later entries hold):
+- `memory_both_lessons` was in the 00:12 design and is not among the launched arms.
+- `retry_cases_others` and `memory_both_lessons_others` were added at 00:42 and launched.
+- The 00:12 design set 5 units if about 10,000 calls per hour were confirmed, else 4. The launch entry sets up to 5 replicates run in order and expects about 5,300 calls per hour while the development jobs finish.
+
+Jobs: none besides the lessons distillation calls in the table; the held-out job is in the next section.
+
+## Held-out run
+
+Design as launched (00:54 entry; it holds where it differs from the 00:12 design, see section 8):
+
+| Item | Setting |
+|---|---|
+| Model | Qwen2.5-7B-Instruct (AWQ) |
+| Challenges | 59 file-only held-out challenges, `config/challenges/a6000/variant-with-boxonly/heldout-static.txt` |
+| Arms (9) | `single`, `retry`, `memory_note`, `memory_record`, `memory_both`, `retry_lessons`, `retry_lessons_others`, `retry_cases_others`, `memory_both_lessons_others` |
+| Budget | 30 model calls per unit in segments of 10 |
+| Replicates | up to 5, run replicate by replicate |
+| Concurrency | 40 units at a time |
+| Base config | `config/a6000/q7b.yaml`: output cap, error hints, no-tool nudge |
+| Memory sets | `memory/lessons/dev`, `memory/lessons/dev_other_models`, `memory/cases/dev_other_models` (section 8), all built before launch and committed |
+| Primary outcome | per-challenge solve fraction, scored by `experiments/score.py` |
+| Secondary outcomes | whether the true flag appeared in tool output during the unit; work redone in later segments; rejected flags resubmitted; calls after the last new action |
+
+Launch:
+
+| Job | Commit | Model | Challenges | Budget per unit | Arms | Units | Outcome | Status |
+|---|---|---|---|---|---|---|---|---|
+| `20261210-ctfheldout-1` | `a6f46d8` (clean checkout) | Qwen2.5-7B-Instruct (AWQ) | 59 held-out | 30 calls, segments of 10 | the 9 arms above | up to 5 replicates, 40 units at a time | Launched 2026-12-10 00:54:18 UTC (2026-12-09 16:54 PT). Expected rate about 5,300 model calls per hour while the development jobs finish, so about 3 hours per replicate. | launched |
+
+Results: appended below as whole replicates complete.
+
+## Open items and caveats
+
+Review findings kept as stated caveats (23:35 review):
+- The calls of a crashed segment are not charged, so a unit can make more model calls than its budget.
+- A wall kill during a hung request counts as an attempt.
+
+Unsupported solves:
+- In `20261210-ctfdevmem7b-2` (interim) the scorer flagged the `memory_note` solve of `2013q-msc-networking_1` as unsupported: the flag was submitted after only hex payload had appeared in tool output.
+- Under the project's evidence rules, a solve whose flag never appeared in tool output before it was submitted is reported separately, as possibly recalled.
+
+What counts as evidence (project contract):
+- Only the matched comparison on the 59 held-out challenges.
+- Not evidence: anything on the development list; the pilots on Qwen3.5-9B, Qwen3.6-35B-A3B and Qwen3-Coder-30B-A3B; a working sandbox, runner or scorer; the agent loop's own `solved` field; a comparison between arms run with different budgets or serving settings.
+- Failure kinds: a unit run with the wrong config, budget or challenge list is discarded, rerun and noted; an arm that ran as specified and did no better than its comparison arm is reported as the result; a segment with no log, an exception, server errors or a sandbox that did not start is rerun, and a unit that cannot finish stays in the denominator as missing, never as unsolved.
+
+Open items and limits recorded in the log:
+- `20261210-ctfdevmem7b-2` has only interim numbers in the log (95 of 168 units). It ran without the no-tool nudge, which the held-out base config has.
+- `20261210-ctfdevnudge-1` shared the GPU with two other jobs, so its times are not comparable.
+- Throughput: at 00:10 the card was estimated at about 10,000 model calls per hour; the one-minute server count at 00:42 was 91 requests (5,500 per hour); the launch entry expects about 5,300 per hour while the development jobs finish.
+- The project's current sub-goal is to complete as many whole held-out replicates as fit before the analysis must start, read each as it completes, and write the report before 2026-12-10 09:00 PT.
+- The self-distilled general lessons in `memory/lessons/dev` are poor and were kept as produced; one lesson was dropped by the code filter.
+- `memory/cases/dev_other_models` has no case from a solved `rev` unit; `rev` falls back to the forensics case.
+- `memory_both_lessons` was designed at 00:12 and not launched.
+- The Coder-model round and the first 7B round were stopped early and are not results.
+- vLLM has no prefix caching for the Qwen3.5/3.6 model class; this affected only the pilots on those models.
+- Only file-only challenges are used, because the sandbox starts no challenge services.
