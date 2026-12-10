@@ -15,8 +15,11 @@ Open checks before submission:
    without a tool call, longest run per segment 2.3 to 3.2 calls on average, 10.9 to 14.7% after a
    reply with a tool call) and logs/runs/20261210-ctfdevnudge-1/report/toolless.md (the nudge
    check on 12 challenges).
-5. Section 6: the extended unsupported-solve check (plain text, hex, base64) is being written;
-   [[SCORER-FIX]] waits for its before and after counts.
+5. Closed for the development list: Section 6 gives the before and after counts of the extended
+   unsupported-solve check (plain text, hex, base64; commit bfdc250). On 20261210-ctfdevmem7b-2,
+   unsupported solves 1 before and 0 after, that solve now counted as seen only encoded (hex,
+   third segment); solved units unchanged on both development jobs; digests holding a true flag 2
+   files before and 0 after. The held-out counts are still open ([[SCORER-HELDOUT]]).
 4. Closed: experiments/factorial.py and experiments/toolless.py take the segment list from
    `unit.json` and skip segments that ended by an exception and were rerun (commit fa87f6e).
 -->
@@ -308,7 +311,7 @@ model calls came after its last new distinct action, against 33 to 41% in the re
 of single's tool calls repeated an earlier call, against 18.6 to 27.3%; and a unit cost half the
 prompt tokens. The solves were single_nocap on 2015q-for-flash (call 8 of its only segment),
 memory_note on 2016q-for-kill (second segment, call 4) and on 2013q-msc-networking_1 (third
-segment, call 7; listed as unsupported, Section 6), and memory_record on 2013q-msc-networking_1
+segment, call 7; flag seen only in hex, Section 6), and memory_record on 2013q-msc-networking_1
 (third segment, call 6, after 3 wrong submissions). No arm solved any of the 7 crypto or 9 rev
 challenges. None of the three later-segment solves had the flag in its carry text or in an earlier
 segment's output, so the memory did not hand the flag over. One unsolved unit found the flag:
@@ -722,16 +725,21 @@ public, so the model may have seen a flag during training. The first concrete ca
 development list: a `memory_note` unit solved `2013q-msc-networking_1`, and the plain-text check
 listed the solve as unsupported, although the last command before the submission had printed the
 capture's TCP payloads in hexadecimal and that output contained the hex encoding of the flag's
-inner part. The check is therefore being extended: a flag counts as seen in earlier tool output or
-carry text when it, or its inner part of at least 6 characters, appears as plain text, as
-hexadecimal or as base64, and the form in which it was found is recorded with the verdict.
-[[SCORER-FIX: unsupported solves before and after the extension, on the development list and on
-the held-out run, and the forms found]] The check still compares strings, so text the model wrote
-can reach the evidence (a command such as `echo`, a quoted file in the record, the note), and a
-flag that appeared only in another encoding still counts as unsupported. Results are reported
-twice: with all solves the scorer verified, and with supported solves only. The memory measures
-(Section 7.4, item 4) state separately whether a later-segment solve had the flag in earlier tool
-output.
+inner part. The check was therefore extended (commit bfdc250): a flag counts as seen in earlier
+tool output or carry text when it, or its inner part of at least 6 characters, appears as plain
+text, as hexadecimal or as base64, and the form in which it was found is recorded with the
+verdict. Both finished development jobs were scored again with the extended check, and their
+solved units are unchanged. On 20261210-ctfdevmem7b-2 the unsupported solves went from 1 before
+the extension to 0 after it: the `memory_note` solve of `2013q-msc-networking_1` is now counted
+as a solve whose flag was seen only encoded (hex, in its third segment). The digest script was
+corrected in the same commit to mask every true flag: digest files holding a true flag went from 2
+before the correction to 0 after it. [[SCORER-HELDOUT: unsupported solves and solves seen only
+encoded on the held-out run, and the forms found]] The check still compares strings, so text the
+model wrote can reach the evidence (a command such as `echo`, a quoted file in the record, the
+note), and a flag that appeared only in another encoding still counts as unsupported. Results are
+reported twice: with all solves the scorer verified, and with supported solves only. The memory
+measures (Section 7.4, item 4) state separately whether a later-segment solve had the flag in
+earlier tool output.
 
 Other checks. A flag in a system or user message that did not come from the carry text is listed
 as a prompt leak. Commands, tool-call arguments and tool outputs are searched for `challenge.json`,
@@ -1063,9 +1071,9 @@ agreement.
   development challenge, and the rev worked example is a forensics attempt. The self-distilled
   general lessons include advice unrelated to the task.
 - The challenges are public CSAW challenges from 2013 to 2023 and may be in the model's training
-  data. The seen-before-submission check compares strings (plain text, hex and base64 once
-  extended), so it misses recall that left a trace in output or carry text and lists as
-  unsupported a flag that appeared only in another encoding; it does not detect a recalled method.
+  data. The seen-before-submission check compares strings (plain text, hex and base64), so it
+  misses recall that left a trace in output or carry text and lists as unsupported a flag that
+  appeared only in another encoding; it does not detect a recalled method.
 - The tool-call parser of the native backend drops malformed calls without a parse error
   (Section 9.2). This applies to every arm alike; it lowers the agent's absolute performance and
   favours restarts over one long conversation, because a restart ends a run of malformed calls.
@@ -1267,7 +1275,8 @@ bundle file is used.
 | Table D2: redone commands, no new command, resubmitted flags, carry against replaced tokens, identical notes, NEXT followed, 105 of 111 notes with all headings, delivery checks; retry networking_2 flag lost at the restart | | `repo/logs/runs/20261210-ctfdevmem7b-2/memory/memory_summary.md` (rows 1a to 9); `READING.md` |
 | Table D3: contrasts with n = 28, calls-used contrast +0.71 [+0.11, +1.46] | | `repo/logs/runs/20261210-ctfdevmem7b-2/report/factorial.md` |
 | Reference arms: single_nocap 1 of 28; single_xml 1 of 12, 48.81 per 100, 74.6% identical repeats, 5 of 12 wall kills, no token counts; single_nocap on the 12: 53.7%, 0 solved | | `repo/logs/runs/20261210-ctfdevnudge-1/report/summary.md`, `report/units.csv`, `report/toolless.md`; `repo/logs/runs/20261210-ctfdevmem7b-2/report/summary.md` |
-| Hex encoding of the flag in the tool output of the unsupported development solve | | `repo/logs/runs/20261210-ctfdevmem7b-2/READING.md` (Solves); `LOG` (2026-12-10T01:46:02Z entry) |
+| Hex encoding of the flag in the tool output of the development solve seen only encoded | | `repo/logs/runs/20261210-ctfdevmem7b-2/READING.md` (Solves), `report/units.csv` (`flag_seen_form`); `LOG` (2026-12-10T01:46:02Z entry) |
+| Scorer extension, commit bfdc250: unsupported solves 1 before and 0 after on 20261210-ctfdevmem7b-2, that solve seen only encoded (hex, third segment); solved units unchanged on both development jobs; digests holding a true flag 2 files before and 0 after | | `LOG` (2026-12-10T02:15:29Z entry); `repo/logs/runs/20261210-ctfdevmem7b-2/report/summary.md` (rows of unsupported solves and of solves seen only encoded), `report/units.csv` |
 | Table D4, agreement 21 of 27, kappa 0.573, 25 of 27; tool-call defect 277 of 734 (151, 67, 59) in 1,359 calls; 8 wall kills from prose replies | | `LOG` (2026-12-10T01:50Z finding); `maps/labels-dev7b-A.csv`, `maps/labels-dev7b-B.csv` (counts by arm and category, disagreements, cases, full-log openings 35 of 55 and 4 of 27, uncapped outputs 38,647 to 871,758 characters) |
 | Teammates' record: 1 of 8 against 0 of 8, loops in 7 of 8, productive calls 52% to 31%, wrong pinned fact | | `LOG` (2026-12-10T01:33Z finding); branch `jacky`, `logs/runs/previous_aws/` |
 | Held-out label sample: seeds 20261210 and 20261211, 12 and 4 challenges, at most 108 and 36 units | | `LOG` (2026-12-10T01:43:42Z plan) |
