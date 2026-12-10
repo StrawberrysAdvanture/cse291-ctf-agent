@@ -41,7 +41,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from experiments.digest import (HIDDEN, compress_result, compress_tool, one_line, redact, unit_digest)
+from experiments.digest import (HIDDEN, compress_result, compress_tool, one_line, output_of, redact, unit_digest)
 from experiments.facts import flag_pattern
 from experiments.score import (INNER_MIN, _split_flag, content_text, iter_messages, iter_unit_dirs, load_dataset,
                                load_json, true_flag)
@@ -248,6 +248,14 @@ def redact_obj(v, flag):
     return v
 
 
+def clean_tool(t, d, secrets):
+    """A tool call with every flag hidden BEFORE excerpts are cut, so that no cut-off flag start survives."""
+    return dict(t, args=secrets.scrub_obj(redact_obj(t["args"], d["flag"])),
+                raw=secrets.scrub_obj(redact_obj(t["raw"], d["flag"])),
+                result=secrets.scrub_obj(redact_obj(t["result"], d["flag"])),
+                result_text=secrets.scrub_obj(redact_obj(t["result_text"], d["flag"])))
+
+
 def unit_solved(d):
     if d["sc"] is not None:
         return bool(d["sc"]["solved"])
@@ -279,11 +287,7 @@ def build_record(d, ds, secrets, max_chars=RECORD_CHARS):
                 actions.append(f"c{n} (no tool call) {one_line(clean(c['text']), 80)}")
                 continue
             for t in c["tools"]:
-                # flags are hidden BEFORE excerpts are cut, so that no cut-off flag start survives
-                ts = dict(t, args=secrets.scrub_obj(redact_obj(t["args"], d["flag"])),
-                          raw=secrets.scrub_obj(redact_obj(t["raw"], d["flag"])),
-                          result=secrets.scrub_obj(redact_obj(t["result"], d["flag"])),
-                          result_text=secrets.scrub_obj(redact_obj(t["result_text"], d["flag"])))
+                ts = clean_tool(t, d, secrets)
                 line = f"c{n} {one_line(compress_tool(ts), 100)} -> {one_line(compress_result(ts), 90)}"
                 actions.append(line)
                 if t["name"] == "check_flag" and t["status"] == "correct" and solved_at is None and solved:
@@ -340,6 +344,153 @@ def build_record(d, ds, secrets, max_chars=RECORD_CHARS):
     return text, solved
 
 
+# ---------------------------------------------------------------- worked examples (--cases)
+
+CASE_HEADING = "## A worked example from another challenge of this kind"
+CASE_INTRO = ("This is the record of an earlier solved attempt on a different {kind}, with file names replaced; "
+              "it is shown as an example of a way of working, not as the answer to the present challenge.")
+CASE_CHARS = 1800
+CASE_CATEGORIES = ("crypto", "forensics", "misc", "rev")
+CASE_FLAG, CASE_FLAG_LIKE = "<flag>", "FLAG_LIKE_STRING"
+CASE_CLOSING = ("In the example, <flag> stands for the flag that appeared in the output; it is not a value "
+                "to submit.")
+
+
+def solve_call(d):
+    """Agent model calls up to and including the one whose check_flag carried the true flag, counted
+    across segments (failed calls included); None when the scorer does not count the unit solved."""
+    if not (d["sc"] and d["sc"]["solved"]):
+        return None
+    offset = 0
+    for s in d["segs"]:
+        for c in s["calls"]:
+            for t in c["tools"]:
+                if t["name"] == "check_flag" and (t["args"] or {}).get("flag") == d["flag"]:
+                    return offset + c["n"]
+        offset += len(s["calls"])
+    return None
+
+
+def build_case(d, ds, secrets, intro, max_chars=CASE_CHARS):
+    """The solved unit's steps in order, complete up to and including the correct check_flag, as
+    "N. <tool/command> -> <status>: <short result>", within max_chars: result excerpts shrink first,
+    then command excerpts, then middle steps go; the final steps are never dropped."""
+    u = d["unit"]
+    files = unit_files(d, ds)
+    rec = ds.get(u.get("challenge")) or {}
+    anon = anonymizer(files, [u.get("challenge"), rec.get("challenge")])
+    clean = lambda text: secrets.scrub(redact(str(text or ""), d["flag"], False))
+    steps, done = [], False
+    for s in d["segs"]:
+        if done:
+            break
+        if len(d["segs"]) > 1:
+            steps.append(("sep", f"-- fresh start (attempt segment {s['index']}, container reset)"))
+        for c in s["calls"] if s["log"] else []:
+            for t in c["tools"]:
+                ts = clean_tool(t, d, secrets)
+                a = ts["args"] or {}
+                if ts["name"] == "run_command" and isinstance(a.get("command"), str):
+                    cmd = "$ " + a["command"]
+                elif ts["name"] == "check_flag":
+                    cmd = f"check_flag({a.get('flag')!r})"
+                else:
+                    cmd = f"{ts['name']}({json.dumps(a, sort_keys=True)})"
+                result = "" if ts["name"] == "check_flag" else (output_of(ts["result"]) or "")   # status says it
+                steps.append(("step", cmd, ts["status"], result))
+                if t["name"] == "check_flag" and (t["args"] or {}).get("flag") == d["flag"]:
+                    done = True
+                    break
+            if done:
+                break
+    head = [CASE_HEADING, intro, f"Category: {u.get('category')}. Files: {file_kinds(d, files, anon, clean)}.",
+            "Steps (tool call -> status: start of the result):"]
+
+    def assemble(cmd_lim, res_lim):
+        lines, n = [], 0
+        for x in steps:
+            if x[0] == "sep":
+                lines.append(x[1])
+                continue
+            n += 1
+            body = f"{n}. {one_line(x[1], cmd_lim)} -> {x[2]}"
+            if res_lim and x[3].strip():
+                body += ": " + one_line(x[3], res_lim)
+            lines.append(body)
+        return lines
+
+    def render_lines(lines):
+        text = "\n".join(head + lines) + "\n"
+        text = secrets.scrub(anon(redact(text, d["flag"], False)))
+        return text.replace(HIDDEN, CASE_FLAG).replace(FLAG_TOKEN, CASE_FLAG_LIKE) + CASE_CLOSING + "\n"
+
+    for cmd_lim, res_lim in ((120, 100), (100, 70), (90, 50), (80, 35), (70, 20), (60, 0), (45, 0)):
+        lines = assemble(cmd_lim, res_lim)
+        text = render_lines(lines)
+        if len(text) <= max_chars:
+            return text
+    # still too long: drop the steps after the first two, oldest first; the final steps stay
+    keep, k = 2, 0
+    while len(text) > max_chars and keep + k + 1 < len(lines):
+        k += 1
+        text = render_lines(lines[:keep] + [f"... {k} steps omitted ..."] + lines[keep + k:])
+    return text[:max_chars]
+
+
+def case_problem(text, secrets):
+    """Why a case text may not be shown, by the lessons' code filter, or None."""
+    if secrets.true_flag_in(text):
+        return "contains a true flag"
+    if secrets.pattern.search(text) or secrets.open_pattern.search(text):
+        return "flag-shaped string"
+    name = secrets.name_in(text)
+    if name:
+        return f"names a development challenge or file ({name})"
+    m = CTF_PATH_RE.search(text)
+    if m:
+        return f"specific path under /home/ctfplayer/ctf_files/ ({m.group(0)})"
+    return None
+
+
+def write_cases(by_chal, ds, secrets, dest, categories, prov):
+    """One worked example per category from the solved unit with the fewest calls to the solve."""
+    cands = []
+    for us in by_chal.values():
+        for u in us:
+            n = solve_call(u["_d"])
+            if n is not None:
+                cands.append((n, u["run"], str(u["arm"]), str(u["challenge"]), int(u["attempt"] or 0), u))
+    cands.sort(key=lambda c: c[:5])
+    prov["candidates"] = [{"run": c[1], "arm": c[2], "challenge": c[3], "attempt": c[4],
+                           "category": c[5]["category"], "solve_call": c[0]} for c in cands]
+    prov["rejected"] = []
+
+    def first_ok(pool, cat, fallback):
+        for n, run, arm, chal, att, u in pool:
+            kind = (f"challenge of another kind ({u['category']})" if fallback else f"{cat} challenge")
+            text = build_case(u["_d"], ds, secrets, CASE_INTRO.format(kind=kind))
+            why = case_problem(text, secrets)
+            if why is None:
+                return text, {"run": run, "arm": arm, "challenge": chal, "attempt": att,
+                              "category": u["category"], "solve_call": n, "chars": len(text)}
+            prov["rejected"].append({"run": run, "arm": arm, "challenge": chal, "attempt": att, "reason": why,
+                                     "for": cat})
+        return None, None
+
+    for cat in categories:
+        text, src = first_ok([c for c in cands if c[5]["category"] == cat], cat, False)
+        fallback = text is None
+        if fallback:            # no usable solve in this category: the fewest-calls solve of any other kind
+            text, src = first_ok([c for c in cands if c[5]["category"] != cat], cat, True)
+        if text is None:
+            prov["cases"][cat] = None
+            print(f"{cat}: no solved unit to show")
+            continue
+        secrets.guard(text)
+        (dest / f"{cat}.md").write_text(text, encoding="utf-8")
+        prov["cases"][cat] = dict(src, fallback=fallback)
+
+
 def collect_units(outs, ds, dataset_path, arms, secrets, stats):
     """Records of finished units: {category: [record dict]}."""
     flags_cache, by_chal = {}, defaultdict(list)
@@ -365,7 +516,8 @@ def collect_units(outs, ds, dataset_path, arms, secrets, stats):
             solved = unit_solved(d)
             by_chal[(str(unit.get("category")), str(unit.get("challenge")))].append(
                 {"run": str(out), "arm": unit.get("arm"), "challenge": unit.get("challenge"),
-                 "category": unit.get("category"), "attempt": unit.get("attempt"), "solved": solved, "_d": d})
+                 "category": unit.get("category"), "attempt": unit.get("attempt"), "solved": solved, "_d": d,
+                 "_unit": unit})
     return by_chal
 
 
@@ -537,6 +689,32 @@ def map_batches(records, category, batch_units, max_tokens):
     return [(b, prompt(b)) for b in batches]
 
 
+def spread_solved(records, batch_units):
+    """Order records so that the solved ones are dealt across the batches (they carry what worked)."""
+    nb = max(1, -(-len(records) // max(1, batch_units)))
+    sol = [r for r in records if r["solved"]]
+    uns = [r for r in records if not r["solved"]]
+    return [r for i in range(nb) for r in sol[i::nb] + uns[i::nb]]
+
+
+def run_model(out, units):
+    """(model, source) of the agent that produced a run: plan.yaml env.CTF_MODEL, else the arm configs."""
+    plan = Path(out) / "plan.yaml"
+    if plan.is_file():
+        try:
+            import yaml
+            doc = yaml.safe_load(plan.read_text(encoding="utf-8")) or {}
+            m = (doc.get("env") or {}).get("CTF_MODEL")
+            if isinstance(m, str) and m.strip() and "$" not in m:
+                return m.strip(), "plan.yaml env.CTF_MODEL"
+        except Exception:          # an unreadable plan falls through to the unit records, said so below
+            pass
+    configs = sorted({str((u.get("arm_def") or {}).get("config")) for u in units if (u.get("arm_def") or {}).get("config")})
+    if configs:
+        return "unknown (arm config " + ", ".join(configs) + ")", "unit.json arm_def.config"
+    return "unknown", "none"
+
+
 def reduce_prompts(groups, category, k, max_tokens):
     """One reduce prompt, or several over parts of the lesson list when one would be too long."""
     def prompt(gs):
@@ -564,6 +742,12 @@ def main(argv=None, client=None, model=None):
     ap.add_argument("--arms", default="")
     ap.add_argument("--seed", type=int, default=291)
     ap.add_argument("--max-request-tokens", type=int, default=MAX_REQUEST_TOKENS)
+    ap.add_argument("--hide-prefix", action="append", default=[],
+                    help="a directory prefix written as <project dir> in provenance.json (repeatable)")
+    ap.add_argument("--cases", action="store_true",
+                    help="worked examples instead of lessons: per category the record of the solved unit with "
+                         "the fewest calls to the solve; no model calls, no general.md")
+    ap.add_argument("--categories", default=",".join(CASE_CATEGORIES), help="categories written in --cases mode")
     a = ap.parse_args(argv)
     for o in a.out:
         if not (o / "units").is_dir():
@@ -578,7 +762,29 @@ def main(argv=None, client=None, model=None):
             "args": {k: (str(v) if isinstance(v, Path) else ([str(x) for x in v] if isinstance(v, list) else v))
                      for k, v in vars(a).items()},
             "skipped": dict(stats), "units": {}, "calls": {}, "prompts": [], "replies": [], "dropped": [],
-            "lessons": {}, "records": {}}
+            "lessons": {}, "records": {}, "run_models": {}}
+    run_units = defaultdict(list)
+    for us in by_chal.values():
+        for u in us:
+            run_units[u["run"]].append(u["_unit"])
+    for o in a.out:
+        m, src = run_model(o, run_units.get(str(o), []))
+        prov["run_models"][str(o)] = {"model": m, "source": src, "finished_units_used_or_sampled_from":
+                                      len(run_units.get(str(o), []))}
+    a.dest.mkdir(parents=True, exist_ok=True)
+    for old in sorted(a.dest.glob("*.md")):         # this script's own earlier outputs only
+        if old.read_text(encoding="utf-8", errors="replace").startswith((HEADING, CASE_HEADING)):
+            old.unlink()
+            print(f"removed earlier output {old}")
+    if a.cases:
+        prov.update(mode="cases", cases={})
+        for k in ("lessons", "records", "prompts", "replies", "dropped"):
+            prov.pop(k)
+        cats = [c.strip() for c in a.categories.split(",") if c.strip()]
+        write_cases(by_chal, ds, secrets, a.dest, cats, prov)
+        return finish(a, prov, secrets, f"cases: {sum(1 for v in prov['cases'].values() if v)} of {len(cats)} "
+                                       f"categories from {len(prov['candidates'])} solved units; no model calls")
+    prov["mode"] = "lessons"
     by_cat = defaultdict(list)
     for (cat, chal) in sorted(by_chal):
         all_units = by_chal[(cat, chal)]
@@ -588,7 +794,8 @@ def main(argv=None, client=None, model=None):
                 secrets.add_name(Path(f).name)
             text, _ = build_record(u["_d"], ds, secrets)
             secrets.guard(text)
-            u = {k: v for k, v in u.items() if k != "_d"}
+            u = {k: v for k, v in u.items() if k not in ("_d", "_unit")}
+            u["source_model"] = prov["run_models"][u["run"]]["model"]
             u["text"] = text
             u["units_of_challenge"] = len(all_units)
             by_cat[cat].append(u)
@@ -603,16 +810,13 @@ def main(argv=None, client=None, model=None):
         model = model or "unknown"
     prov["model"] = model
     call = Caller(client, model, secrets, prov)
-    a.dest.mkdir(parents=True, exist_ok=True)
-    for old in sorted(a.dest.glob("*.md")):         # this script's own earlier outputs only
-        if old.read_text(encoding="utf-8", errors="replace").startswith(HEADING):
-            old.unlink()
-            print(f"removed earlier output {old}")
     finals = {}
     for cat in sorted(by_cat):
         recs = sorted(by_cat[cat], key=lambda u: (u["challenge"], u["run"], str(u["arm"]), int(u["attempt"] or 0)))
         random.Random(f"{a.seed}:{cat}").shuffle(recs)        # batches mix challenges
-        prov["units"][cat] = [{k: u[k] for k in ("run", "arm", "challenge", "attempt", "solved")} for u in recs]
+        recs = spread_solved(recs, a.batch_units)              # and every batch gets its share of solves
+        prov["units"][cat] = [{k: u[k] for k in ("run", "arm", "challenge", "attempt", "solved", "source_model")}
+                              for u in recs]
         prov["records"][cat] = [{"challenge": u["challenge"], "arm": u["arm"], "attempt": u["attempt"],
                                  "text": u["text"]} for u in recs]
         groups = []
@@ -646,18 +850,28 @@ def main(argv=None, client=None, model=None):
         if used:
             (a.dest / "general.md").write_text(text, encoding="utf-8")
         prov["lessons"]["general"] = used
+    t = finish(a, prov, secrets, "")
+    print(f"records: {sum(len(v) for v in by_cat.values())} units in {len(by_cat)} categories; "
+          f"model calls {prov['totals']['calls']} (errors {prov['totals']['errors']}), prompt tokens "
+          f"{prov['totals']['prompt_tokens']}, completion tokens {prov['totals']['completion_tokens']}; "
+          f"dropped {len(prov['dropped'])} lessons")
+    return t
+
+
+def finish(a, prov, secrets, note):
+    """Check the outputs for true flags, write provenance.json with hidden path prefixes."""
     for path in sorted(a.dest.glob("*.md")):            # outputs never hold a true flag
         secrets.guard(path.read_text(encoding="utf-8"))
     prov["totals"] = {k: sum(v[k] for v in prov["calls"].values()) for k in ("calls", "prompt_tokens",
                                                                              "completion_tokens", "errors")}
     out_text = json.dumps(prov, indent=1, default=str)
+    for prefix in sorted((p.rstrip("/") for p in a.hide_prefix if p.strip("/")), key=len, reverse=True):
+        out_text = out_text.replace(prefix, "<project dir>")
     secrets.guard(out_text)
     (a.dest / "provenance.json").write_text(out_text, encoding="utf-8")
-    t = prov["totals"]
-    print(f"records: {sum(len(v) for v in by_cat.values())} units in {len(by_cat)} categories; "
-          f"model calls {t['calls']} (errors {t['errors']}), prompt tokens {t['prompt_tokens']}, "
-          f"completion tokens {t['completion_tokens']}; dropped {len(prov['dropped'])} lessons; "
-          f"wrote {', '.join(p.name for p in sorted(a.dest.glob('*.md'))) or 'no lesson files'}")
+    if note:
+        print(note)
+    print(f"wrote {', '.join(p.name for p in sorted(a.dest.glob('*.md'))) or 'no .md files'} and provenance.json")
     return 0
 
 

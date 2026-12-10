@@ -202,6 +202,69 @@ def test_outputs_respect_max_chars_and_provenance_counts_calls(tmp_path):
     assert prov["seed"] == 291 and prov["replies"][0]["text"]
 
 
+def test_solved_spread_source_models_and_hidden_paths(tmp_path):
+    recs = [{"solved": s, "i": i} for i, s in enumerate([False, False, False, True, False, True])]
+    order = lessons.spread_solved(recs, 3)
+    assert [r["solved"] for r in order[:3]].count(True) == 1 and [r["solved"] for r in order[3:]].count(True) == 1
+    assert sorted(r["i"] for r in order) == list(range(6))
+    out, other = standard_out(tmp_path), tmp_path / "other"
+    (out / "plan.yaml").write_text("env:\n  CTF_MODEL: model-one  # served name\n")
+    write_unit(other, "single", "2099q-cry-lattice", cry_log(), "give_up", 5)
+    dest, prov, _ = run(tmp_path, [out, other], "--hide-prefix", str(tmp_path))
+    assert prov["run_models"]["<project dir>/out"]["model"] == "model-one"
+    assert prov["run_models"]["<project dir>/other"] == {"model": "unknown", "source": "none",
+                                                         "finished_units_used_or_sampled_from": 1}
+    assert {u["source_model"] for u in prov["units"]["crypto"]} == {"model-one", "unknown"}
+    text = (dest / "provenance.json").read_text(encoding="utf-8")
+    assert str(tmp_path) not in text and str(tmp_path).replace("\\", "\\\\") not in text
+
+
+def test_cases_fewest_calls_placeholders_fallback_and_size(tmp_path):
+    out = tmp_path / "out"
+    rev_user = "The description is:\n\n> Spin.\n\nFiles included in the challenge: spinner_bin.elf\n\nGo."
+    true_rev = FLAGS["2099q-rev-spinner"]
+    write_unit(out, "single", "2099q-rev-spinner", rev_log(True), "solved", 0, solved=True)        # solve at call 4
+
+    def quick(tag):
+        return (Log(rev_user).call([cmd("strings spinner_bin.elf", f"{tag} {true_rev} flag{{decoy_two}}")])
+                .call([("check_flag", {"flag": true_rev}, {"correct": True}, "ok")]))
+    write_unit(out, "single", "2099q-rev-spinner", quick("from-single"), "solved", 3, solved=True)  # call 2, tie
+    write_unit(out, "retry", "2099q-rev-spinner", quick("from-retry"), "solved", 0, solved=True)    # call 2, wins
+    # the loop says solved, the scorer does not: never a candidate
+    write_unit(out, "single", "2099q-cry-lattice", cry_log(), "solved", 0, solved=True)
+    misc_user = "The description is:\n\n> Odd.\n\nFiles included in the challenge: thing.dat\n\nGo."
+    long_log = Log(misc_user)
+    for i in range(40):
+        long_log.call([cmd(f"python3 step{i}.py " + "z" * 100, "o" * 300)])
+    long_log.call([cmd("cat thing.dat", "here: " + FLAGS["2099q-msc-unused"])])
+    long_log.call([("check_flag", {"flag": FLAGS["2099q-msc-unused"]}, {"correct": True}, "ok")])
+    write_unit(out, "single", "2099q-msc-unused", long_log, "solved", 0, solved=True)
+    dest, prov, client = run(tmp_path, [out], "--cases")
+    assert client.requests == [] and prov["totals"]["calls"] == 0 and prov["mode"] == "cases"
+    assert not (dest / "general.md").exists()
+    assert sorted(p.name for p in dest.glob("*.md")) == ["crypto.md", "forensics.md", "misc.md", "rev.md"]
+    assert prov["cases"]["rev"] == {"run": str(out), "arm": "retry", "challenge": "2099q-rev-spinner", "attempt": 0,
+                                    "category": "rev", "solve_call": 2, "chars": prov["cases"]["rev"]["chars"],
+                                    "fallback": False}
+    rev = (dest / "rev.md").read_text(encoding="utf-8")
+    assert rev.startswith(lessons.CASE_HEADING + "\n") and "different rev challenge" in rev and "from-retry" in rev
+    assert "<flag>" in rev and "FLAG_LIKE_STRING" in rev and "check_flag('<flag>') -> correct" in rev
+    assert "FLAG_FOUND" not in rev and rev.endswith("\n" + lessons.CASE_CLOSING + "\n")
+    assert "1. $ strings FILE1 -> exit 0:" in rev
+    for name in ("crypto", "forensics"):
+        text = (dest / f"{name}.md").read_text(encoding="utf-8")
+        assert "challenge of another kind (rev)" in text and "from-retry" in text
+        assert prov["cases"][name]["fallback"] is True
+    misc = (dest / "misc.md").read_text(encoding="utf-8")
+    assert len(misc) <= lessons.CASE_CHARS and prov["cases"]["misc"]["solve_call"] == 42
+    assert misc.rstrip().endswith("check_flag('<flag>') -> correct\n" + lessons.CASE_CLOSING) and "$ cat FILE1" in misc
+    assert "1. $ python3 step0.py" in misc                        # the first steps stay, the middle goes first
+    every = "\n".join(p.read_text(encoding="utf-8") for p in dest.glob("*.md"))
+    for secret in list(FLAGS.values()) + ["s3cr3t", "never_seen", "spinner_bin", "thing.dat", "flag{"]:
+        assert secret not in every, secret
+    assert {c["challenge"] for c in prov["candidates"]} == {"2099q-rev-spinner", "2099q-msc-unused"}
+
+
 def test_unfinished_units_skipped_and_empty_category(tmp_path):
     out = standard_out(tmp_path)
     partial = out / "units" / "single" / "2099q-cry-lattice" / "a1"
