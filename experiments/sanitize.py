@@ -71,7 +71,7 @@ SUBS += [(re.compile(r"[A-Za-z0-9_.-]*" + re.escape(host) + r"[A-Za-z0-9_.-]*", 
 SUBS += [(re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), r"\1<API_KEY>")]
 CHECKS = [("user name", re.compile(re.escape(user))) for user in USERS]
 CHECKS += [(f"{root} path", re.compile(re.escape(root) + r"\b")) for root in ROOTS]
-CHECKS += [("/home path", re.compile(r"/(?:home|Users)/(?!" + SANDBOX_USER + r"\b)[^/\s\"'`<>]"))]
+CHECKS += [("/home path", re.compile(r"/(?:home|Users)/(?!" + SANDBOX_USER + r"\b)" + SEG))]   # the same component pattern as the substitution
 CHECKS += [(f"host {host}", re.compile(re.escape(host), re.I)) for host in HOSTS]
 
 

@@ -28,7 +28,7 @@ usage="usage: CTF_PROJECT_DIR=<dir> bash experiments/publish.sh <job-id> <datase
 [ -n "${CTF_PROJECT_DIR:-}" ] || die "CTF_PROJECT_DIR is not set"
 PROJ="${CTF_PROJECT_DIR%/}"
 [ -d "$PROJ" ] || die "project directory missing: \$CTF_PROJECT_DIR"
-for t in score metrics memory_metrics factorial toolless hazard digest figures sanitize; do
+for t in score metrics memory_metrics factorial toolless hazard process digest figures sanitize; do
     [ -f "experiments/$t.py" ] || die "tool missing: experiments/$t.py (run from the repository root)"
 done
 REPO=$(pwd -P)
@@ -108,7 +108,7 @@ first = "/" + Path(proj).parts[1] if len(Path(proj).parts) > 1 else ""
 if first not in ("/home", "/Users"):
     lit("first component of $CTF_PROJECT_DIR", first)
 lit("/data2", "/data2")
-pats.append(("/home/<name> other than /home/ctfplayer", re.compile(rb"/home/(?!ctfplayer\b)[^/\s\"'`<>]")))
+pats.append(("/home/<name> other than /home/ctfplayer", re.compile(rb"/home/(?!ctfplayer\b)[^/\s\"'`<>|;:,()\[\]{}]")))
 for i, x in enumerate(env_list("PUB_USERS"), 1): lit(f"CTF_SANITIZE_USER entry {i}", x)
 for i, x in enumerate(env_list("PUB_HOSTS"), 1): lit(f"CTF_SANITIZE_HOSTS entry {i}", x, True)
 for i, x in enumerate(env_list("PUB_ROOTS"), 1): lit(f"CTF_SANITIZE_ROOTS entry {i}", x)
@@ -302,6 +302,15 @@ do_hazard() {
     run_py -m experiments.hazard --out "$WORK/out" --dataset "$DATASET" --dest "$STAGE/report" \
         || { rm -f "$STAGE/report/hazard.md" "$STAGE/report/hazard.csv"; return 1; }
 }
+do_process() {
+    # How the calls were spent, compared over challenges; and the same on a subset of the challenges
+    # when CTF_PROCESS_SUBSET names a list file (CTF_PROCESS_SUBSET_NAME goes into the file name).
+    run_py -m experiments.process --units "$STAGE/report/units.csv" --dest "$STAGE/report" --base retry single || return 1
+    if [ -n "${CTF_PROCESS_SUBSET:-}" ]; then
+        run_py -m experiments.process --units "$STAGE/report/units.csv" --dest "$STAGE/report" --base retry \
+            --only-challenges "$CTF_PROCESS_SUBSET" --suffix "${CTF_PROCESS_SUBSET_NAME:-subset}" || return 1
+    fi
+}
 do_figures() {
     [ -x "$FIGPY" ] || { echo "figure python missing: $FIGPY"; return 1; }
     local base=single
@@ -453,7 +462,7 @@ desc = {
     "plan.yaml": "the rendered plan the runner read",
     "hparams.txt": "the RUNTIME_HPARAMS block of the run log",
     "COMMIT": "the repository commit the job ran",
-    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv; experiments.factorial: factorial.md and .csv (contrasts over challenges); experiments.toolless: toolless.md; experiments.hazard: hazard.md and .csv (events by position in the budget)",
+    "report": "experiments.metrics: summary.md, units.csv, segments.csv, per_challenge.csv; experiments.factorial: factorial.md and .csv (contrasts over challenges); experiments.toolless: toolless.md; experiments.hazard: hazard.md and .csv (events by position in the budget); experiments.process: process.md and .csv (how the calls were spent, compared over challenges)",
     "memory": "experiments.memory_metrics: memory_summary.md, memory_units.csv, memory_transfers.csv",
     "figures": "experiments.figures: PNG figures and figures.md with their captions",
     "digests": "experiments.digest: one digest per unsolved unit, and index.csv",
@@ -500,6 +509,7 @@ step "memory metrics" optional do_memory
 step contrasts optional do_contrasts
 step "tool-less replies" optional do_toolless
 step "budget position" optional do_hazard
+step "process contrasts" optional do_process
 step figures optional do_figures
 step digests optional do_digests
 step clean required do_clean

@@ -109,6 +109,10 @@ def load_plan(path) -> dict:
         a.setdefault("carry", "none")
         if not isinstance(a["carry"], str):
             raise PlanError(f"arm {a['name']}: carry must be a string")
+        if a["carry"] == "pool" and not (isinstance(a.get("pool_dir"), str) and a["pool_dir"]):
+            raise PlanError(f"arm {a['name']}: carry 'pool' needs 'pool_dir', a directory with <challenge>.md files")
+        if a["carry"] != "pool" and "pool_dir" in a:
+            raise PlanError(f"arm {a['name']}: 'pool_dir' is only read with carry 'pool'")
         norm.append(a)
     plan["arms"] = norm
     plan["_sha256"] = hashlib.sha256(raw).hexdigest()
@@ -240,6 +244,21 @@ class Runner:
             if not cfg.is_file():
                 raise PlanError(f"config of arm {a['name']} not found: {cfg}")
             self.arm_cfg[a["name"]] = cfg
+        # Memory pooled from earlier attempts (experiments/pool.py): one text per challenge,
+        # read once here. A challenge of the list without a file stops the run before it starts.
+        self.pool_text = {}
+        for a in self.arms:
+            if a["carry"] != "pool":
+                continue
+            pool_dir = self._path(a["pool_dir"])
+            if not pool_dir.is_dir():
+                raise PlanError(f"pool_dir of arm {a['name']} is not a directory: {pool_dir}")
+            missing = [c for c in self.all_challenges if not (pool_dir / f"{c}.md").is_file()]
+            if missing:
+                raise PlanError(f"pool_dir of arm {a['name']} has no file for {len(missing)} challenges: "
+                                + ", ".join(missing[:5]))
+            self.pool_text[a["name"]] = {c: (pool_dir / f"{c}.md").read_text(encoding="utf-8").strip()
+                                         for c in self.all_challenges}
         for x in plan["solver"]:
             if x.endswith(".py") and not self._path(x).is_file():
                 raise PlanError(f"solver script not found: {self._path(x)}")
@@ -365,6 +384,10 @@ class Runner:
         num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
         pts = [c.get("prompt_tokens") for c in mc if num(c.get("prompt_tokens"))]
         cts = [c.get("completion_tokens") for c in mc if num(c.get("completion_tokens"))]
+        if not mc and isinstance(log.get("prompt_tokens"), list):
+            # The XML backend (llm_ctf/backends/vllm_backend.py) logs one prompt size per model
+            # call in this list and no completion sizes.
+            pts = [v for v in log["prompt_tokens"] if num(v)]
         rt = log.get("runtime") or {}
         rec.update({
             "calls_used": used, "calls_source": source, "calls_logged": len(mc),
@@ -457,7 +480,13 @@ class Runner:
                 break
             n = min(arm["segment_calls"], remaining)
             carry_text = None
-            if arm["carry"] != "none" and logs:
+            if arm["carry"] == "pool":
+                # The same pooled text in every segment, the first included; no model call.
+                carry_text = self.pool_text[arm_name][chal]
+                carries.append({"before_segment": k, "model_calls": 0, "chars": len(carry_text),
+                                "stats": {"mode": "pool",
+                                          "sha256": hashlib.sha256(carry_text.encode("utf-8")).hexdigest()}})
+            elif arm["carry"] != "none" and logs:
                 if last_carry is not None and last_carry[0] == len(logs):
                     carry_text = last_carry[1]  # retry after a crash: same facts, no new charge
                 else:
