@@ -799,6 +799,8 @@ def main(argv=None, client=None, model=None):
             u["text"] = text
             u["units_of_challenge"] = len(all_units)
             by_cat[cat].append(u)
+    for r, info in prov["run_models"].items():          # finished (status done) units seen, and units used
+        info["units_used"] = sum(1 for us in by_cat.values() for u in us if u["run"] == r)
     if not by_cat:
         print("no finished units found; nothing to distil")
     if by_cat:
