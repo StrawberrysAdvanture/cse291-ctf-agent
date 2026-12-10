@@ -51,6 +51,60 @@ def repair_toolcall_text(s: str) -> str:
     return normalize_invoke_params(wrap_bare_invoke(s))
 
 
+# --- Program-named tool-call rerouting (Phase 2 lenient only) ---------------------------------
+# Qwen sometimes names a *program* as the tool (<tool_name>python3</tool_name><command>x.py</command>)
+# instead of calling run_command. Without recovery that is an "Unknown tool" dead round. When the
+# name looks like a program (not a real tool, prefix, or extension of one) and a parameter holds its
+# arguments, we rebuild it as a run_command for "<name> <arguments>".
+_REROUTE_PARAMS = ("path", "file", "filename", "command", "cmd", "args", "arguments")
+_REROUTE_SHELLS = ("bash", "sh", "dash", "zsh", "shell")
+_SKIP_TAGS = {"tool_name", "call_id", "parameters", "name", "type", "value", "description"}
+_PROG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.+-]*$")
+
+
+def extract_invoke_params(node) -> dict:
+    """name -> text for an <invoke> BeautifulSoup node: the direct ``<x>v</x>`` children (under a
+    ``<parameters>`` wrapper if present). Nested ``<parameter>`` blocks are assumed already rewritten
+    by ``normalize_invoke_params`` upstream. Returns {} for a missing or non-element node."""
+    if node is None or not hasattr(node, "find_all"):
+        return {}
+    container = node.find("parameters") or node
+    params = {}
+    for child in container.find_all(recursive=False):
+        name = getattr(child, "name", None)
+        if not name or name in _SKIP_TAGS:
+            continue
+        text = (child.get_text() if hasattr(child, "get_text") else (getattr(child, "text", "") or "")).strip()
+        if text:
+            params.setdefault(name, text)
+    return params
+
+
+def reroute_command(name: str, params: dict, tool_names) -> "str | None":
+    """A run_command command line for an unknown, program-named tool call, or None.
+
+    `name` is a program (matches a plain program-name pattern and is neither a prefix nor an
+    extension of any real tool name), and at least one of _REROUTE_PARAMS holds its arguments.
+    A shell name, or a name that already appears as a word in the joined arguments, means the
+    program is already part of the command line; otherwise it is prepended."""
+    name = (name or "").strip()
+    if not _PROG_NAME.fullmatch(name):
+        return None
+    lname = name.lower()
+    known = {str(t).lower() for t in tool_names}
+    if any(t.startswith(lname) or lname.startswith(t) for t in known):
+        return None
+    values = [str(params[p]).strip() for p in _REROUTE_PARAMS if params.get(p)]
+    if not values:
+        return None
+    joined = " ".join(v for v in values if v)
+    if not joined:
+        return None
+    if lname in _REROUTE_SHELLS or re.search(r"(^|\s|/)" + re.escape(name) + r"(\s|$)", joined):
+        return joined
+    return f"{name} {joined}"
+
+
 def wrap_bare_invoke(s: str) -> str:
     """Repair tool-call replies that omit the <function_calls> wrapper.
 

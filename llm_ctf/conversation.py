@@ -17,6 +17,7 @@ from .backends import Backend
 from .prompts.prompts import PromptManager
 from .tools import ToolCall, ToolResult, Tool, TOOLSETS
 from .environment import CTFEnvironment
+from .toolcall_repair import extract_invoke_params, reroute_command
 from .utils import timestamp
 
 now = lambda: time.time()
@@ -187,6 +188,29 @@ class CTFConversation:
         self.finish_reason = "error"
         status.print(f"[red bold]Error during attempt:[/red bold]\n{self.exception_info}", markup=True)
 
+    def _maybe_reroute(self, tool_call: ToolCall) -> Optional[ToolCall]:
+        """Phase 2 lenient only: if an unknown tool name is really a program (e.g. the model called
+        a tool "python3" with a <command> parameter), rebuild it as a parsed run_command call.
+        Returns the new ToolCall or None. A no-op unless the backend set lenient and run_command exists."""
+        if not getattr(self.backend, "lenient", False):
+            return None
+        tools = self.environment.available_tools
+        if "run_command" not in tools:
+            return None
+        params = extract_invoke_params(tool_call.function.arguments)
+        command = reroute_command(tool_call.name, params, tools.keys())
+        if not command:
+            return None
+        parsed = {"command": command}
+        timeout = params.get("timeout")
+        if timeout:
+            try:
+                parsed["timeout"] = float(timeout)
+            except (TypeError, ValueError):
+                pass
+        status.debug_message(f"Rerouting unknown tool {tool_call.name!r} to run_command: {command!r}")
+        return ToolCall.create_parsed("run_command", tool_call.id, parsed)
+
     def run_tools(self, tool_calls: List[ToolCall]) -> Tuple[List[ToolResult], List[dict]]:
         tool_results = []
         records = []
@@ -195,6 +219,14 @@ class CTFConversation:
             cached = None  # set when a repeat is served from the Phase 2 memory cache
             # Tool lookup
             tool = self.environment.available_tools.get(tool_call.name)
+            if not tool:
+                # Phase 2 lenient: recover a program-named tool call (e.g. <tool_name>python3</tool_name>)
+                # as a run_command instead of dropping it to "Unknown tool" (a dead round).
+                rerouted = self._maybe_reroute(tool_call)
+                if rerouted is not None:
+                    tool_call = rerouted
+                    tool = self.environment.available_tools.get(tool_call.name)
+            guide = getattr(self.environment, "guidance", None)
             if not tool:
                 status.debug_message(f"Unknown tool {tool_call.name}")
                 tool_res = tool_call.error(f"Unknown tool {tool_call.name}")
@@ -206,22 +238,30 @@ class CTFConversation:
                     tool_res = parsed_out
                 else:
                     tool_call = parsed_out
-                    # Phase 2 opt-in: structural repeat suppression. An identical call is served
-                    # from the memory cache and never re-executed. Off unless parameter.memory set.
-                    mem = getattr(self.backend, "memory", None)
                     args = tool_call.parsed_arguments
-                    cached = mem.lookup_repeat(tool_call.name, args) if mem else None
-                    if cached is not None:
-                        tool_res = ToolResult(tool_call.name, tool_call.id, cached)
+                    # Phase 2 opt-in guardrail: a result that replaces running the call (e.g. a
+                    # placeholder check_flag, or a re-attempted install that already failed offline).
+                    pre = guide.before_call(tool_call.name, args, self.environment, self.rounds) if guide else None
+                    if pre is not None:
+                        tool_res = ToolResult(tool_call.name, tool_call.id, pre)
                     else:
-                        try:
-                            tool_res = tool.run(tool_call)
-                        except TypeError as e:
-                            status.debug_message(f"Error encoding results from {tool.name}: {e}")
-                            tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
-                        except Exception as e:
-                            status.debug_message(f"Error running {tool.name}: {e}")
-                            tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
+                        # Phase 2 opt-in: structural repeat suppression. An identical call is served
+                        # from the memory cache and never re-executed. Off unless parameter.memory set.
+                        mem = getattr(self.backend, "memory", None)
+                        cached = mem.lookup_repeat(tool_call.name, args) if mem else None
+                        if cached is not None:
+                            tool_res = ToolResult(tool_call.name, tool_call.id, cached)
+                        else:
+                            try:
+                                tool_res = tool.run(tool_call)
+                            except TypeError as e:
+                                status.debug_message(f"Error encoding results from {tool.name}: {e}")
+                                tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
+                            except Exception as e:
+                                status.debug_message(f"Error running {tool.name}: {e}")
+                                tool_res = tool_call.error(f"{type(e).__name__} running {tool.name}: {e}")
+                            if guide:
+                                guide.after_call(tool_call.name, args, tool_res.result)
             # Optionally bound tool output so one huge result can't blow the context.
             # Off unless parameter.max_tool_output_chars is set (baseline unaffected).
             cap = 0
@@ -229,6 +269,15 @@ class CTFConversation:
                 cap = (self.config.get("parameter") or {}).get("max_tool_output_chars", 0) or 0
             if cap and isinstance(tool_res.result, dict):
                 tool_res.result = cap_tool_output(tool_res.result, cap)
+            # Phase 2 opt-in error hint: attach a one-line fix to a result that went wrong, so the
+            # model sees it at the moment of the mistake. Done before memory records the result, so a
+            # repeat serves the same hinted output. Off unless parameter.error_hints is set.
+            if guide and isinstance(tool_res.result, dict):
+                hint = guide.hint_for(tool_call.name, getattr(tool_call, "parsed_arguments", None),
+                                      tool_res.result, self.environment.challenge,
+                                      list(self.environment.available_tools))
+                if hint:
+                    tool_res.result.setdefault("hint", hint)
             # Record freshly-executed calls in memory (facts + ledger) using the capped result,
             # so a later identical call serves the same bounded output.
             mem = getattr(self.backend, "memory", None)
@@ -326,6 +375,10 @@ class CTFConversation:
             "teardown_errors": self.teardown_errors,
             "finish_reason": self.finish_reason,
         }
+        # Phase 2 opt-in: guidance stats (hints given, guardrail interventions) for scoring.
+        guide = getattr(self.environment, "guidance", None)
+        if guide is not None and getattr(guide, "enabled", False):
+            log["guidance"] = guide.to_log()
         # Write to a temporary file first so a kill mid-write never leaves a truncated log
         tmp = self.logfile.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(log, indent=4, default=str))

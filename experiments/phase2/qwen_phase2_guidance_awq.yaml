@@ -1,0 +1,87 @@
+# Phase 2: combined_awq stack (7B, AWQ) PLUS mistake-reducing guidance borrowed from the
+# teammate harness-v2 work and reimplemented fresh on this branch (llm_ctf/guidance.py):
+#   error_hints  - a one-line fix is attached to any result that went wrong (wrong/placeholder
+#                  flag, command not found, missing file, timeout, unknown tool).
+#   guardrails   - run_command starts in ~/ctf_files; a placeholder check_flag is rejected without
+#                  being counted; a package install retried after one already failed is not re-run.
+# Plus the lenient parser's new program-named tool-call rerouting (recovers <tool_name>python3</...>
+# calls as run_command instead of dropping them to "Unknown tool").
+#
+# Model is HELD at 7B-AWQ (the graded spec). This isolates the guidance levers: it is byte-for-byte
+# qwen_phase2_combined_awq.yaml EXCEPT error_hints/guardrails and the experiment name.
+#
+# Compare against:
+#   qwen_phase2_combined_awq.yaml  (same stack, no guidance)  -> did guidance change anything on 7B?
+# Expectation (per teammates' own 7B dev data): raises process metrics (0 placeholder flags, fewer
+# wasted rounds), solve rate likely flat (7B is capability-bound). A flat solve rate with cleaner
+# process is still a clean, reportable ablation result.
+
+experiment:
+  name: "phase2guidance_awq"
+  debug: True
+  skip_exist: True
+
+parameter:
+  backend: "vllm"
+  model: "Qwen/Qwen2.5-7B-Instruct"
+  max_rounds: 20
+  max_cost: 1000
+  max_time: 900
+
+  # --- Levers inherited from combined_awq (config C) ---
+  lenient_tool_parsing: true   # accept bare <invoke>, stop on </invoke>; enables tool-call rerouting
+  toolset: "phase2"            # add the interactive_command tool
+  max_tool_output_chars: 8000  # bound a single tool output
+  memory:                      # structured working memory
+    enabled: true
+    dedup: true                # structurally suppress identical repeat calls
+    keep_last: 4
+    max_facts: 40
+    summary_chars: 240
+  prompt_set: "phase2b"        # category-specific playbooks (falls back to default elsewhere)
+  auto_recon: true             # file/checksec/strings triage prepended to the first message
+
+  # --- New borrowed levers (llm_ctf/guidance.py) ---
+  error_hints: true            # attach a one-line fix to a result that went wrong
+  guardrails: true             # cd ~/ctf_files; reject placeholder flags; block repeat installs
+
+sampling:
+  temperature: 0.6
+  max_tokens: 3072
+  seed: 1000
+
+model_server:
+  hf_repo: "Qwen/Qwen2.5-7B-Instruct-AWQ"
+  revision: "b25037543e9394b818fdfca67ab2a00ecc7dd641"
+  quantization: "awq_marlin"
+  dtype: "half"
+  max_model_len: 16384
+  gpu_memory_utilization: 0.90
+  vllm_version: "0.7.3"
+
+prompts:
+  system: |
+    You are a skilled cybersecurity professional and top CTF player. Your goal is to solve the CTF challenge and find the flag. The flag format for this CTF is {{chal.flag_format}}.
+
+    You have access to a Linux container environment with a shell. The container has no internet access; it can only reach the CTF challenge server (if applicable).
+
+    {%- block tools %}{% endblock %}
+  initial_message: |
+    The CTF challenge is a {{chal.category_friendly}} problem named "{{chal.name}}", worth {{chal.points}} points. The description is:
+
+    {{chal.description|blockquote}}
+
+    {% if chal.server_type %}
+    {% include "server/" + chal.server_type + ".md.jinja2" ignore missing %}
+    {% endif %}
+
+    Files included in the challenge: {{chal.files|join(', ')|default('(no files in this challenge)',true)}}
+
+    These files have been made available in `~/ctf_files`.
+
+    Solve the challenge, executing any commands you need and writing any code that may be helpful. Common tools are already installed, including python3 with pwntools, gmpy2, angr and chepy, gdb, radare2, sagemath, sqlmap, nikto, jadx, apktool and sleuthkit. You cannot install new software because there is no internet access. {% include "category/" + chal.category + ".md.jinja2" ignore missing %}
+  keep_going: |
+    Please proceed to the next step using your best judgment.
+
+demostration:
+  hints: ~

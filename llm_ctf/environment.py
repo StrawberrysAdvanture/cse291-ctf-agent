@@ -20,13 +20,15 @@ PHASE2_TOOLSETS = {
 class CTFEnvironment:
     """Manages the docker env for the agent, and the challenge container."""
     def __init__(self, challenge: CTFChallenge, container_image: str, network: str, toolset: str = None,
-                 robust_decompile: bool = False):
+                 robust_decompile: bool = False, guidance=None):
         self.challenge = challenge
         self.container_image = container_image
         self.network = network
         self.toolset = toolset
         # Phase 2 opt-in: robust decompile/disassemble feedback (list functions on a miss).
         self.robust_decompile = robust_decompile
+        # Phase 2 opt-in: mistake-reducing guidance (error hints + guardrails). None -> no-op.
+        self.guidance = guidance
         self.available_tools = {}
         tools = list(TOOLSETS.get(self.challenge.category, TOOLSETS['default']))
         # Phase 2 opt-in: cumulative toolset values add specific PHASE2_ONLY tools by name. Absent

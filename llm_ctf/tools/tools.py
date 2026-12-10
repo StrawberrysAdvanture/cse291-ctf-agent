@@ -113,7 +113,11 @@ class CommandExec(Tool):
         """Execute a command in an Ubuntu container (persistent across calls)"""
         if command is None:
             return {"error": "No command provided"}
-        return self.run_cmd(command, timeout)
+        # Phase 2 opt-in guardrail (llm_ctf/guidance.py): start every command in ~/ctf_files and set
+        # DEBIAN_FRONTEND=noninteractive. The prefix runs but is not shown in the logged command.
+        guide = getattr(self.environment, "guidance", None)
+        prefix = guide.command_prefix() if guide is not None else ""
+        return self.run_cmd(prefix + command, timeout)
 
 class InteractiveCommand(Tool):
     """Phase 2 opt-in tool. Run an interactive program or a `nc host port` session, feeding a fixed

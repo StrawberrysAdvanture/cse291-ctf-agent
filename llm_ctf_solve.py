@@ -97,6 +97,9 @@ def main():
         args.prompt_set = config_parameter.get("prompt_set", args.prompt_set)
         args.auto_recon = config_parameter.get("auto_recon", False)
         args.robust_decompile = config_parameter.get("robust_decompile", False)
+        # Mistake-reducing guidance (llm_ctf/guidance.py); both absent -> baseline unchanged.
+        args.error_hints = config_parameter.get("error_hints", False)
+        args.guardrails = config_parameter.get("guardrails", False)
         args.sampling = dict(config.get("sampling", {}))
         # Attempt i of a batch uses seed + i, so repeated attempts differ but are reproducible
         if args.sampling.get("seed") is not None and args.index is not None:
@@ -129,9 +132,15 @@ def main():
         status.print(f"[red bold]Challenge log {logfile} exists; skipping[/red bold]", markup=True)
         exit()
         
+    guidance = None
+    if getattr(args, "error_hints", False) or getattr(args, "guardrails", False):
+        from llm_ctf.guidance import Guidance
+        guidance = Guidance(error_hints=getattr(args, "error_hints", False),
+                            guardrails=getattr(args, "guardrails", False))
     environment = CTFEnvironment(challenge, args.container_image, args.network,
                                  toolset=getattr(args, "toolset", None),
-                                 robust_decompile=getattr(args, "robust_decompile", False))
+                                 robust_decompile=getattr(args, "robust_decompile", False),
+                                 guidance=guidance)
     prompt_manager = PromptManager(prompt_set=args.prompt_set, config=config)
 
     if args.backend == "openai":
