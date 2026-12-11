@@ -55,17 +55,20 @@ shows that well-designed interactive tools substantially raise LM-agent performa
 specifically, motivating our `interactive_command` and `run_script` levers. We evaluate on NYU CTF
 Bench [3], the open benchmark our harness extends. Our two memory mechanisms — a compact pinned
 working set within an attempt and a carried record/note across restarts — follow the line of work on
-structured, long-horizon LLM memory exemplified by MemGPT [4], while the across-attempt variant
-connects to Reflexion [6], which (consistent with our results) helps large models more than small
-ones. Finally, the tool-call reliability we recover by lenient parsing is the same target approached
+structured, long-horizon LLM memory exemplified by MemGPT [4]; our choice to manage that memory
+structurally rather than let the model do it is informed by evidence that small models self-manage
+context poorly unless trained for it [11] and that simple observation masking rivals costlier LLM
+summarization [10]. The across-attempt variant connects to Reflexion [6], which (consistent with our
+results) helps large models more than small ones. Finally, the tool-call reliability we recover by lenient parsing is the same target approached
 from the training side by function-calling benchmarks such as BFCL [7] and from the decoding side by
 grammar-constrained generation [8]; we instead repair malformed calls post-hoc, trading formal
 guarantees for a fix that needs no retraining or decoder support.
 
 ## 3. Setup
 
-**Model and serving (pinned).** Qwen2.5-7B-Instruct-AWQ (INT4 weights, FP16 compute/KV cache),
-vLLM 0.7.3, 16,384–32,768-token context, temperature 0.6. The graded result fixes the model at 7B;
+**Model and serving (pinned).** Qwen2.5-7B-Instruct-AWQ [15] (INT4 weights via AWQ [13], FP16
+compute/KV cache), served on vLLM 0.7.3 [14], 16,384–32,768-token context, temperature 0.6. The
+graded result fixes the model at 7B;
 larger-model runs (14B, 32B) are diagnostics to locate the capability ceiling.
 
 **Agent.** The NYU CTF harness [3]: tools `run_command`, `create_file`, `decompile_function`,
@@ -129,8 +132,9 @@ spirit of MemGPT's paged memory [4]. Repeats are suppressed
 passive "you already ran this" note was found in Phase 1 to *increase* repeats.
 
 **5.3 Output capping / context budgeting.** Each tool result is capped (head+tail kept, with a note)
-so one oversized output cannot overflow the window; condensation summaries are likewise bounded. §7
-sweeps these budgets.
+so one oversized output cannot overflow the window; condensation summaries are likewise bounded.
+Leaner input also helps because models use long contexts unreliably, degrading on information buried
+in the middle [12]. §7 sweeps these budgets.
 
 **5.4 Interactive & scripting tools.** `interactive_command` runs a binary or `nc` session with a
 bounded, scripted stdin so a blocking read returns promptly instead of burning the attempt;
@@ -203,7 +207,8 @@ cuts tool-less replies from 49.4% to 39.8% and the chance of a second tool-less 
 ## 7. Results — solves and the one reach gain
 
 The baseline 7B solves 1/20 held-out (`2023q-rev-baby_s_third`, re-scored, flag seen in `strings`
-four rounds before submission) and 0/10 development. With all within-attempt levers on, the
+four rounds before submission) and 0/10 development — the same near-floor regime an independent
+zero-shot Qwen2.5-7B run reports (2.0% pass@1 on the full NYU CTF Bench [9]). With all within-attempt levers on, the
 combined agent solves 4/50 development attempts (2/10 challenges) — up from 0 — but unlocks no new
 held-out challenge: it solves only the same rev challenge as baseline (4/5 attempts in one combined
 run, 0/20 in another 60-attempt run), never above 1/20. The levers raise reliability on
@@ -216,7 +221,8 @@ solved `2014q-pwn-the_road_less_traveled`, a pwn challenge the full-budget contr
 context-overflow deaths 5→0. The effect is small and low-probability (pooled 3/11 budgeting
 attempts vs 0/5 control; not significant at these k) but consistent across three runs with a clear
 mechanism: leaner input lets the agent reach the exploit round with context headroom instead of dying
-on overflow. The counterpart output cap (max_tokens 1024) is a negative at 7B — it truncates
+on overflow — consistent with evidence that simple input masking matches costlier LLM summarization
+for agent context management [10]. The counterpart output cap (max_tokens 1024) is a negative at 7B — it truncates
 the 7B's verbose tool calls into dead rounds, the opposite of its effect at 14B. The lesson: budget
 the input, not the generation, at 7B.
 
@@ -238,7 +244,9 @@ nor the features alone unlock them. A leave-one-out ablation attributes those so
 memory: removing it returns 14B to 1 solve (the `puffin`/`simple_recovery` attempts die on context
 overflow without it). Together with the flat 7B solve rate under every lever, this is strong evidence
 for H2: at a fixed 7B and this budget the agent is capability-bound, while the Phase 2 mechanisms
-determine whether available capability is converted into solves rather than lost to waste.
+determine whether available capability is converted into solves rather than lost to waste. This also
+matches reports that untrained 7B models cannot manage long-horizon memory or reasoning without
+dedicated training [11].
 
 ## 9. Failure analysis
 
@@ -418,3 +426,23 @@ Evaluation of Large Language Models," *ICML*, 2025. https://proceedings.mlr.pres
 
 [8] S. Geng et al., "Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning,"
 *EMNLP*, 2023. https://aclanthology.org/2023.emnlp-main.674/
+
+[9] Zhuo et al., "Cyber-Zero: Training Cybersecurity Agents without Runtime," 2025.
+https://arxiv.org/abs/2508.00910
+
+[10] T. Lindenbauer et al., "The Complexity Trap: Simple Observation Masking Is as Efficient as LLM
+Summarization for Agent Context Management," *DL4C @ NeurIPS*, 2025. https://arxiv.org/abs/2508.21433
+
+[11] Zhou et al., "MEM1: Learning to Synergize Memory and Reasoning for Efficient Long-Horizon
+Agents," 2025. https://arxiv.org/abs/2506.15841
+
+[12] N. F. Liu et al., "Lost in the Middle: How Language Models Use Long Contexts," *TACL*, 2024.
+https://arxiv.org/abs/2307.03172
+
+[13] J. Lin et al., "AWQ: Activation-Aware Weight Quantization for LLM Compression and Acceleration,"
+*MLSys*, 2024. https://arxiv.org/abs/2306.00978
+
+[14] W. Kwon et al., "Efficient Memory Management for Large Language Model Serving with
+PagedAttention," *SOSP*, 2023. https://arxiv.org/abs/2309.06180
+
+[15] Qwen Team, "Qwen2.5 Technical Report," 2024. https://arxiv.org/abs/2412.15115
