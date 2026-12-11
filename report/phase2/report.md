@@ -371,3 +371,31 @@ near-eliminates syntax/quoting failures and multiplies productive Python. No sol
 budget rose, though memory, budget, and environment changed together there. Source: Jackie Liu,
 "Supporting Small Language Models with Structured Agent Systems"; branch `jacky-toolcall-python-run`
 (`NOTE.md`, `compare.md`, `previous_aws/NOTE.md`).*
+
+<div class="pagebreak"></div>
+
+## References
+
+[1] J. Yang et al., "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering,"
+*NeurIPS*, 2024. https://arxiv.org/abs/2405.15793
+
+[2] A. Abramovich et al., "EnIGMA: Interactive Tools Substantially Assist LM Agents in Finding
+Security Vulnerabilities," *ICML*, 2025. https://arxiv.org/abs/2409.16165
+
+[3] R. Shao et al., "NYU CTF Bench: A Scalable Open-Source Benchmark Dataset for Evaluating LLMs in
+Offensive Security," *NeurIPS*, 2024. https://nyu-llm-ctf.github.io/
+
+[4] C. Packer et al., "MemGPT: Towards LLMs as Operating Systems," 2023.
+https://arxiv.org/abs/2310.08560
+
+[5] S. Yao et al., "ReAct: Synergizing Reasoning and Acting in Language Models," *ICLR*, 2023.
+https://arxiv.org/abs/2210.03629
+
+[6] N. Shinn et al., "Reflexion: Language Agents with Verbal Reinforcement Learning," *NeurIPS*, 2023.
+https://arxiv.org/abs/2303.11366
+
+[7] S. G. Patil et al., "The Berkeley Function Calling Leaderboard (BFCL): From Tool Use to Agentic
+Evaluation of Large Language Models," *ICML*, 2025. https://proceedings.mlr.press/v267/patil25a.html
+
+[8] S. Geng et al., "Grammar-Constrained Decoding for Structured NLP Tasks without Finetuning,"
+*EMNLP*, 2023. https://aclanthology.org/2023.emnlp-main.674/
