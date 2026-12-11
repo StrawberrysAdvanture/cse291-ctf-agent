@@ -154,11 +154,13 @@ held-out across the ladder. To isolate the dedicated `run_script` tool we ran a 
 development (k=5, 50 genuine attempts each arm, identical weights and challenge set): with the tool
 **removed**, the model falls back to running Python inline through `run_command` (one-liners and
 heredocs) and succeeds only **3.1%** of the time (5/161 attempts) — shell-quoting and escaping errors
-dominate; with the tool **present**, those inline attempts drop to essentially zero (0/50 attempts)
-as the model routes its Python through `run_script`, which executes successfully **54.9%** of the
-time (197/359 calls). A dedicated script channel thus turns a 3.1%-success shell-wrangling path into
-a 54.9%-success one — an ~18× gain in Python-execution reliability, cleanly attributable to the tool
-(Figure 4, left). `interactive_command` was used 184 times with **0 self-timeouts**, giving a
+dominate; with the tool **present**, those inline attempts drop to essentially zero (0 inline-Python calls
+across the 50 attempts) as the model routes its Python through `run_script`, which executes
+successfully **54.9%** of the time (197/359 calls). A dedicated script channel thus turns a
+3.1%-success shell-wrangling path into a 54.9%-success one — an ~18× gain in Python-execution
+reliability, cleanly attributable to the tool (the two arms share weights, sampling, and challenge
+set; the no-script arm ran on an A10G rather than an L4 after a capacity shortage, which affects
+latency but not a call-success rate — Figure 4, left). `interactive_command` was used 184 times with **0 self-timeouts**, giving a
 non-blocking path to stdin-driven targets; note, however, that attempt-level command-timeouts were
 not eliminated on held-out (60→68), because the model still sometimes routes blocking work through
 plain `run_command` — an adoption gap, not a tool failure.
@@ -191,6 +193,8 @@ on overflow. The counterpart *output* cap (max_tokens 1024) is a **negative** at
 the 7B's verbose tool calls into dead rounds — the opposite of its effect at 14B. **Lesson: budget
 the input, not the generation, at 7B.**
 
+![Fig 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge (`road_less_traveled`).](figs/fig4_levers.png)
+
 ## 7. The capability ceiling (diagnostic)
 
 To separate H1 (waste-bound) from H2 (capability-bound) we ran the *same* Phase 2 harness on larger
@@ -208,8 +212,6 @@ memory**: removing it returns 14B to 1 solve (the `puffin`/`simple_recovery` att
 overflow without it). Together with the flat 7B solve rate under every lever, this is strong evidence
 for **H2: at a fixed 7B and this budget the agent is capability-bound**, while the Phase 2 mechanisms
 determine whether available capability is *converted* into solves rather than lost to waste.
-
-![Fig 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge.](figs/fig4_levers.png)
 
 ## 8. Failure analysis
 
