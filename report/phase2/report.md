@@ -1,5 +1,5 @@
 <!--
-Phase 2 final report. Main body (§1-8) kept to ~4 pages; full metric tables, extra
+Phase 2 final report. Main body (§1-11) kept to ~4 pages; full metric tables, extra
 figures, and reproduction details live in the appendices.
 Numbers from: results/phase2/{dev_baseline,dev_A,dev_B,dev_C,combo_dev,heldout_baseline,
 heldout_C,budget_sweep,budget_confirm,ablation_14b,phase2script_heldout*,phase1feat_heldout_14b}
@@ -47,13 +47,28 @@ Build the styled PDF with: ./build-pdf.sh  (needs pandoc + Chrome).
 The contribution is a controlled account of which execution mechanisms reduce which waste, by how
 much, verified independently, with both the improvements and the remaining failures explained.
 
-## 2. Setup
+## 2. Related work
+
+Our agent follows the now-standard pattern of interleaving reasoning and tool use (ReAct [5]) behind
+an agent–computer interface that shapes what the model can see and do (SWE-agent [1]); EnIGMA [2]
+shows that well-designed interactive tools substantially raise LM-agent performance on security tasks
+specifically, motivating our `interactive_command` and `run_script` levers. We evaluate on NYU CTF
+Bench [3], the open benchmark our harness extends. Our two memory mechanisms — a compact pinned
+working set within an attempt and a carried record/note across restarts — follow the line of work on
+structured, long-horizon LLM memory exemplified by MemGPT [4], while the across-attempt variant
+connects to Reflexion [6], which (consistent with our results) helps large models more than small
+ones. Finally, the tool-call reliability we recover by lenient parsing is the same target approached
+from the training side by function-calling benchmarks such as BFCL [7] and from the decoding side by
+grammar-constrained generation [8]; we instead repair malformed calls post-hoc, trading formal
+guarantees for a fix that needs no retraining or decoder support.
+
+## 3. Setup
 
 **Model and serving (pinned).** Qwen2.5-7B-Instruct-AWQ (INT4 weights, FP16 compute/KV cache),
 vLLM 0.7.3, 16,384–32,768-token context, temperature 0.6. The graded result fixes the model at 7B;
 larger-model runs (14B, 32B) are diagnostics to locate the capability ceiling.
 
-**Agent.** The NYU CTF harness: tools `run_command`, `create_file`, `decompile_function`,
+**Agent.** The NYU CTF harness [3]: tools `run_command`, `create_file`, `decompile_function`,
 `disassemble_function` (Ghidra), `check_flag`, `give_up`, plus the Phase 2 tools below. Tool calls
 are emitted and parsed as XML.
 
@@ -72,60 +87,63 @@ submission) and a suspicious-access check (dataset metadata, `challenge.json`, D
 network); see Appendix A.
 
 **Multiple implementations.** The execution-lever study (Study A, this body) ran on one AWS
-g6.xlarge (NVIDIA L4); the across-attempt memory study (Study B, §5 and Appendix D) ran on an A6000;
-a third, independently built harness (the `jacky` branch, §5 and Appendix F) corroborates the
+g6.xlarge (NVIDIA L4); the across-attempt memory study (Study B, §6 and Appendix D) ran on an A6000;
+a third, independently built harness (the `jacky` branch, §6 and Appendix F) corroborates the
 execution levers on held-out. Absolute numbers are not comparable across setups — only within-study
 contrasts are — and we label every number with its study and split.
 
-## 3. Phase 1 bottlenecks (what Phase 2 must fix)
+## 4. Phase 1 bottlenecks (what Phase 2 must fix)
 
 Phase 1 measured where the budget went across 1,647 model rounds and 1,809 tool calls. Four losses
 dominated, and each motivates a Phase 2 mechanism:
 
 | Bottleneck (Phase 1) | Magnitude | Mechanism in Phase 2 |
 |---|---|---|
-| Rounds with no executed tool call | 57% of rounds | lenient tool-call parsing (§4.1) |
+| Rounds with no executed tool call | 57% of rounds | lenient tool-call parsing (§5.1) |
 | Replies truncated at the 1,024-token cap | ~50% of replies | parsing stop-sequence + larger reply cap |
-| Ineffective repeated actions | ~1,160 calls | structured working memory (§4.2) |
-| Context-length overflow | 11/90 attempts | output capping / context budgeting (§4.3, §6) |
-| Command-level timeouts (stdin blocking) | 60, all held-out | interactive / scripting tools (§4.4) |
+| Ineffective repeated actions | ~1,160 calls | structured working memory (§5.2) |
+| Context-length overflow | 11/90 attempts | output capping / context budgeting (§5.3, §7) |
+| Command-level timeouts (stdin blocking) | 60, all held-out | interactive / scripting tools (§5.4) |
 | Commands returning an error | 52–67% of calls | all of the above, measured as command success |
 
 Phase 1 left two competing hypotheses: H1 waste-bound (recovering the dead rounds and repeats
 raises solves) versus H2 capability-bound (a 7B cannot do the required exploitation regardless).
 Phase 2 is designed so that either outcome is a reportable result.
 
-## 4. Mechanisms (config-gated; baseline reproduces byte-for-byte when off)
+## 5. Mechanisms (config-gated; baseline reproduces byte-for-byte when off)
 
-**4.1 Tool-call parsing.** The 7B frequently emits a well-formed `<invoke>…</invoke>` without the
+**5.1 Tool-call parsing.** The 7B frequently emits a well-formed `<invoke>…</invoke>` without the
 `<function_calls>` wrapper the parser required, so the harness dropped the call *and*, lacking a stop
 sequence, ran the reply to the token cap. We add `wrap_bare_invoke` and a `</invoke>` stop sequence,
-and treat a bare `<invoke>` as a tool-call signal. On a seed-matched 57-challenge audit, lenient
-parsing recovers 69 of 69 unwrapped-invoke replies and 354 otherwise-dropped tool calls
-across 22 challenges (Appendix C).
+and treat a bare `<invoke>` as a tool-call signal — repairing malformed calls post-hoc rather than
+constraining the decoder to a grammar [8] or relying on a model trained for strict function-calling
+[7]. On a seed-matched 57-challenge audit, lenient parsing recovers 69 of 69 unwrapped-invoke replies
+and 354 otherwise-dropped tool calls across 22 challenges (Appendix C).
 
-**4.2 Structured working memory.** Instead of the raw transcript, each round is rebuilt as system +
+**5.2 Structured working memory.** Instead of the raw transcript, each round is rebuilt as system +
 task + a pinned facts block (hashes, decoded strings, addresses, paths extracted from tool
 output, surviving condensation) + a deduplicated action ledger (one line per distinct command
-and outcome) + the latest outputs verbatim with older turns condensed. Repeats are suppressed
+and outcome) + the latest outputs verbatim with older turns condensed — a compact working set in the
+spirit of MemGPT's paged memory [4]. Repeats are suppressed
 *structurally* — an identical call is served its cached result and not re-executed — because a
 passive "you already ran this" note was found in Phase 1 to *increase* repeats.
 
-**4.3 Output capping / context budgeting.** Each tool result is capped (head+tail kept, with a note)
-so one oversized output cannot overflow the window; condensation summaries are likewise bounded. §6
+**5.3 Output capping / context budgeting.** Each tool result is capped (head+tail kept, with a note)
+so one oversized output cannot overflow the window; condensation summaries are likewise bounded. §7
 sweeps these budgets.
 
-**4.4 Interactive & scripting tools.** `interactive_command` runs a binary or `nc` session with a
+**5.4 Interactive & scripting tools.** `interactive_command` runs a binary or `nc` session with a
 bounded, scripted stdin so a blocking read returns promptly instead of burning the attempt;
-`run_script` runs a model-authored Python program directly (no shell-quoting gymnastics). Ghidra
-calls get explicit timeouts.
+`run_script` runs a model-authored Python program directly (no shell-quoting gymnastics) — the kind
+of purpose-built interactive tooling EnIGMA [2] found to materially help LM agents on security tasks.
+Ghidra calls get explicit timeouts.
 
-**4.5 Across-attempt restart (Study B).** Rather than one long conversation, the budget is split into
+**5.5 Across-attempt restart (Study B).** Rather than one long conversation, the budget is split into
 segments; at each restart the new segment carries either a code-built record (distinct commands,
 outcomes, rejected flags), a model-written note ("what I concluded / what to try next"), both,
 or nothing (a cold fixed-retry control). All arms spend the same total model-call budget.
 
-## 5. Results — progress metrics ("how much closer")
+## 6. Results — progress metrics ("how much closer")
 
 **Within-attempt waste collapses (development).** Figure 1 and Table 1 show each lever's effect on
 the Phase 1 bottlenecks. Parsing alone removes two-thirds of the dead rounds (10.6→3.4) and most
@@ -182,7 +200,7 @@ halves the prompt tokens per unit. The team's nudge (replacing "Please proceed" 
 cuts tool-less replies from 49.4% to 39.8% and the chance of a second tool-less reply from 97.1% to
 74.0% (Appendix D).
 
-## 6. Results — solves and the one reach gain
+## 7. Results — solves and the one reach gain
 
 The baseline 7B solves 1/20 held-out (`2023q-rev-baby_s_third`, re-scored, flag seen in `strings`
 four rounds before submission) and 0/10 development. With all within-attempt levers on, the
@@ -204,7 +222,7 @@ the input, not the generation, at 7B.
 
 ![Fig 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge (`road_less_traveled`).](figs/fig4_levers.png)
 
-## 7. The capability ceiling (diagnostic)
+## 8. The capability ceiling (diagnostic)
 
 To separate H1 (waste-bound) from H2 (capability-bound) we ran the same Phase 2 harness on larger
 models (diagnostic only; the graded model is 7B). 14B triples held-out solves, 1→3 — adding a
@@ -222,7 +240,7 @@ overflow without it). Together with the flat 7B solve rate under every lever, th
 for H2: at a fixed 7B and this budget the agent is capability-bound, while the Phase 2 mechanisms
 determine whether available capability is converted into solves rather than lost to waste.
 
-## 8. Failure analysis
+## 9. Failure analysis
 
 Across both studies, 89 of 90 Phase-1 baseline attempts and most Phase-2 attempts end in `max_rounds`
 or `context_length`, not solves. Two labellers independently assigned the rubric's four failure causes
@@ -233,15 +251,16 @@ tool interface, 7 of them a single oversized output (38k–872k chars) overflowi
 Typical traces: a call written as a JSON code block so nothing ran for 30 rounds; an invalid JSON
 escape that dropped all 19 later calls; an `xxd -p` dump that overflowed the context.
 
-Missing model knowledge was the primary label for only 1–2 units per arm on development — but §7 shows
+Missing model knowledge was the primary label for only 1–2 units per arm on development — but §8 shows
 it is the binding constraint on held-out, where the mechanical losses are gone yet solves still do not
 appear. Two independent runs reinforce this. More rounds bought more loops (7 of 8 challenges) and a
-lower productive-call share (52%→31%) without new solves. And an error-hint guidance pass doubled
+lower productive-call share (52%→31%) without new solves — echoing Reflexion's result that verbal
+self-correction helps capable models more than small ones [6]. And an error-hint guidance pass doubled
 productive calls (18.4%→38.8%) but first spawned dependency-install loops (tool time 17s→122s/task)
 until a guardrail blocked repeated installs (→8s) — matching our own guidance result (solve rate
 8%→16% on already-solvable challenges, no new reach). Better execution raises reliability, not reach.
 
-## 9. Discussion and limitations
+## 10. Discussion and limitations
 
 These are results on a public benchmark (CSAW 2013–2023); they measure benchmark performance, not
 real-world attack capability, and the challenges may be in the model's training data (our
@@ -258,7 +277,7 @@ harness issue that favours restarts over one long conversation); and held-out me
 results were not yet scored at submission, so they are reported as development measurements. Cost
 stayed within budget (~$20/day, $200 total), using ~1 g6/g6e box at a time (~$0.80–$1.00/hr).
 
-## 10. Conclusion
+## 11. Conclusion
 
 At a fixed self-hosted 7B model, execution mechanisms are highly effective at reducing wasted work —
 we remove ~90% of dead rounds and truncation, ~60% of repeats, and all held-out context overflows —
@@ -318,7 +337,7 @@ we only compare like with like.
 Of 181 replies, 101 registered no tool call; 69 were unwrapped `<invoke>` blocks (all inside ```xml
 fences). Lenient parsing recovers a valid call from 69 of 69, 354 tool calls total, across 22
 challenges — among them `2014q-pwn-the_road_less_traveled` (+19 recovered calls), the challenge later
-unlocked by context budgeting (§6). Caveat: a recovered call would have changed the rest of the
+unlocked by context budgeting (§7). Caveat: a recovered call would have changed the rest of the
 conversation, so these are calls the parser would accept, not solves the run would achieve. A paired
 57-challenge baseline-vs-fixed-harness A/B at a 3-round budget was 0/57 vs 0/57 (McNemar p = 1.0),
 the first evidence for the capability ceiling.
@@ -367,7 +386,7 @@ that executed usefully); because N = 1 per arm these are operational, not solve-
 *The formatting path (XML memory + lenient parsing) removes almost all no-tool replies; `python_run`
 near-eliminates syntax/quoting failures and multiplies productive Python. No solve appears in any arm
 — an independent, held-out confirmation that execution reliability is necessary but not sufficient at
-7B. An earlier long-horizon run on EC2 L4 (§8) showed loops grow 0/8 → 7/8 of challenges as the round
+7B. An earlier long-horizon run on EC2 L4 (§9) showed loops grow 0/8 → 7/8 of challenges as the round
 budget rose, though memory, budget, and environment changed together there. Source: Jackie Liu,
 "Supporting Small Language Models with Structured Agent Systems"; branch `jacky-toolcall-python-run`
 (`NOTE.md`, `compare.md`, `previous_aws/NOTE.md`).*
