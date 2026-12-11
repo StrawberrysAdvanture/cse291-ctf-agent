@@ -157,6 +157,7 @@ per-attempt prompt tokens roughly halve (176k→86k), so the agent does more eff
 effective calls) for less cost (586 s→532 s wall).
 
 ![](figs/fig1_wasted_work.png)
+
 *Fig. 1. Execution waste per attempt collapses as levers are added (development).*
 
 | Development (mean/attempt) | baseline | +parsing | +mem+cap | combined |
@@ -178,6 +179,7 @@ entirely (7/60 → 0/60) and halves peak context (16.3k→9.0k tokens), while he
 12.3→6.5 and invalid commands 9.9→4.4 per attempt (Figure 2).
 
 ![](figs/fig2_context.png)
+
 *Fig. 2. Held-out: context overflow eliminated and peak context nearly halved.*
 
 **Commands succeed more often, and scripting helps most.** Command success (`run_command` exit 0)
@@ -229,6 +231,7 @@ the 7B's verbose tool calls into dead rounds, the opposite of its effect at 14B.
 the input, not the generation, at 7B.
 
 ![](figs/fig4_levers.png)
+
 *Fig. 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge (`road_less_traveled`).*
 
 ## 8. The capability ceiling (diagnostic)
@@ -240,6 +243,7 @@ never cracked — and makes the shared solve far more reliable (5/5 vs 2/3). 32B
 at equal budget: capacity does not climb monotonically under a fixed call budget (Figure 3).
 
 ![](figs/fig3_capability.png)
+
 *Fig. 3. Distinct held-out solves by model size under the identical Phase 2 harness (k=5).*
 
 A 2×2 (model × feature set) over the three ever-solved challenges shows the two extra solves appear in
