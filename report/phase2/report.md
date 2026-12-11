@@ -156,7 +156,8 @@ rounds, 0.8 truncated, and 5.3 repeats per attempt. Peak context falls from 17.6
 per-attempt prompt tokens roughly halve (176k→86k), so the agent does more effective work (7.6→9.5
 effective calls) for less cost (586 s→532 s wall).
 
-![Fig 1. Execution waste per attempt collapses as levers are added (development).](figs/fig1_wasted_work.png)
+![](figs/fig1_wasted_work.png)
+*Fig. 1. Execution waste per attempt collapses as levers are added (development).*
 
 | Development (mean/attempt) | baseline | +parsing | +mem+cap | combined |
 |---|---|---|---|---|
@@ -176,7 +177,8 @@ rounds are recovered (Appendix B).*
 entirely (7/60 → 0/60) and halves peak context (16.3k→9.0k tokens), while held-out repeats fall
 12.3→6.5 and invalid commands 9.9→4.4 per attempt (Figure 2).
 
-![Fig 2. Held-out: context overflow eliminated and peak context nearly halved.](figs/fig2_context.png)
+![](figs/fig2_context.png)
+*Fig. 2. Held-out: context overflow eliminated and peak context nearly halved.*
 
 **Commands succeed more often, and scripting helps most.** Command success (`run_command` exit 0)
 rises from 32.7% to 39.0% on development and 28.4% to 57.2% on held-out across the ladder. A matched
@@ -226,7 +228,8 @@ for agent context management [10]. The counterpart output cap (max_tokens 1024) 
 the 7B's verbose tool calls into dead rounds, the opposite of its effect at 14B. The lesson: budget
 the input, not the generation, at 7B.
 
-![Fig 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge (`road_less_traveled`).](figs/fig4_levers.png)
+![](figs/fig4_levers.png)
+*Fig. 4. Left: matched A/B on development — with no script tool the model's inline Python via `run_command` succeeds 3.1% (5/161); with `run_script` it succeeds 54.9% (197/359). Right: context budgeting unlocks a new pwn challenge (`road_less_traveled`).*
 
 ## 8. The capability ceiling (diagnostic)
 
@@ -236,7 +239,8 @@ pwn solve (`2023q-pwn-puffin`) and a forensics solve (`2018q-for-simple_recovery
 never cracked — and makes the shared solve far more reliable (5/5 vs 2/3). 32B regresses to 2/20
 at equal budget: capacity does not climb monotonically under a fixed call budget (Figure 3).
 
-![Fig 3. Distinct held-out solves by model size under the identical Phase 2 harness (k=5).](figs/fig3_capability.png)
+![](figs/fig3_capability.png)
+*Fig. 3. Distinct held-out solves by model size under the identical Phase 2 harness (k=5).*
 
 A 2×2 (model × feature set) over the three ever-solved challenges shows the two extra solves appear in
 only one cell — 14B × Phase 2 features — a textbook interaction: neither the model upgrade alone
