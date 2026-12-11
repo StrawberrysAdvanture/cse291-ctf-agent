@@ -64,10 +64,11 @@ the method, held-out only to assess. Stochastic runs are repeated (k = 3–5 att
 solve is re-scored outside the harness against the host-side answer key (`analysis/score.py`), with a
 flag-origin check (the flag must appear in a tool output before submission) and a suspicious-access
 check (dataset metadata, `challenge.json`, Docker socket, network); see Appendix A.
-**Two serving setups.** The execution-lever study (Study A, this body) ran on one AWS g6.xlarge
-(NVIDIA L4); the across-attempt memory study (Study B, §7) ran on an A6000. Absolute numbers are not
-comparable across the two setups — only within-study contrasts are — and we label every number with
-its study and split.
+**Multiple implementations.** The execution-lever study (Study A, this body) ran on one AWS g6.xlarge
+(NVIDIA L4); the across-attempt memory study (Study B, §5 and Appendix D) ran on an A6000; a third,
+independently built harness (the `jacky` branch, §5 and Appendix F) provides held-out corroboration
+of the execution levers. Absolute numbers are not comparable across setups — only within-study
+contrasts are — and we label every number with its study and split.
 
 ## 3. Phase 1 bottlenecks (what Phase 2 must fix)
 
@@ -165,6 +166,15 @@ non-blocking path to stdin-driven targets; note, however, that attempt-level com
 not eliminated on held-out (60→68), because the model still sometimes routes blocking work through
 plain `run_command` — an adoption gap, not a tool failure.
 
+**Independent held-out replication (separate team implementation).** A second, independently built
+harness (the `jacky` branch — its own lenient parsing, XML-formatted action memory, and a
+`python_run` tool) reproduces these execution gains on the **held-out** set (20 challenges, one
+attempt per arm, 30 rounds, 32k window; small N). Adding `python_run` lifts productive Python
+executions from **8.6% (7/81) to 47.9% (45/94)** and collapses Python syntax/quoting failures from
+**59 to 1**; XML-memory plus lenient parsing drive replies with no tool call from **20.2% to 0.3%**.
+Crucially, *every* arm still solves **0/20** — the same reliability-not-reach pattern as Study A, now
+on held-out and under a different implementation (Appendix F).
+
 **Across-attempt restart halves wasted work at equal budget (Study B).** One long conversation spends
 **68%** of its model calls after its last new distinct action and **55.8%** of its tool calls
 repeating an earlier call; the restart arms, at the *same* model-call budget, spend **33–41%** and
@@ -229,7 +239,13 @@ each arm's units *on development* — but the capability ceiling (§7) shows it 
 on held-out, where the mechanical losses have been removed and solves still do not appear. An
 independent run on an EC2 L4 corroborates: an in-conversation facts memory at 30 rounds solved 1/8
 vs 0/8 at 3 rounds, but the extra rounds went to loops in 7/8 challenges and the productive-call
-share fell 52%→31% — more budget without more capability buys more waste, not more solves.
+share fell 52%→31% — more budget without more capability buys more waste, not more solves. The same
+implementation's guidance study shows a related trap: error-specific hints roughly doubled productive
+calls (18.4%→38.8% on 10 dev tasks) but the first version spawned expensive dependency-install loops
+(tool time 17s→122s/task); only a second version that blocked repeated failed installs brought it
+down to 8s. A hint that tells the model *what to try* must be paired with a guardrail against the loop
+it invites — matching our own finding that guidance raised reliability (solve rate 8%→16% on the two
+already-solvable dev challenges) without adding reach.
 
 ## 9. Discussion and limitations
 
@@ -317,3 +333,30 @@ Phase 2 GPU spend stayed within the $20/day and $200 caps (~1 g6/g6e box at a ti
 the budget sweep + confirmation ran ~7 h for ~$6). Larger-model diagnostics: 14B ~6.3 h (L4, clean
 100/100), 32B ~4.1 h (L40S, clean 100/100). All runs on the internal, no-internet network with no
 answer-key access.
+
+## Appendix F — Independent held-out replication (jacky branch, 7B)
+
+A separately built harness (`jacky` branch: lenient parsing, XML-formatted action memory, a
+`python_run` tool, guidance/guardrails) was evaluated on the 20 held-out challenges, one attempt per
+arm, 30 rounds, 32,768-token window, temperature 0.6. *Control* already carries action memory and
+guidance; *Callfmt* adds XML memory + text-call recovery; *Pyrun* adds `python_run`; *All* combines
+them. Productive-Python counts use that study's own definition (a `python_run`/inline-Python call
+that executed usefully); because N = 1 per arm these are operational, not solve-level, measurements.
+
+| Held-out (20 challenges) | Control | Callfmt | Pyrun | All |
+|---|---|---|---|---|
+| replies with no tool call | 20.2% | 1.3% | 21.5% | **0.3%** |
+| productive calls | 45.1% | 46.9% | 43.2% | **50.0%** |
+| productive Python | 7/81 (8.6%) | 6/98 (6.1%) | 31/77 (40.3%) | **45/94 (47.9%)** |
+| Python syntax/quoting failures | 59 | 86 | **1** | **1** |
+| repeated calls | 36.0% | 50.2% | 42.7% | 43.2% |
+| challenges with loops | 17/20 | 19/20 | 15/20 | 17/20 |
+| **solved** | 0/20 | 0/20 | 0/20 | **0/20** |
+
+*The formatting path (XML memory + lenient parsing) removes almost all no-tool replies; `python_run`
+near-eliminates syntax/quoting failures and multiplies productive Python. No solve appears in any arm
+— an independent, held-out confirmation that execution reliability is necessary but not sufficient at
+7B. An earlier long-horizon run on EC2 L4 (§8) showed loops grow 0/8 → 7/8 of challenges as the round
+budget rose, though memory, budget, and environment changed together there. Source: Jackie Liu,
+"Supporting Small Language Models with Structured Agent Systems"; branch `jacky-toolcall-python-run`
+(`NOTE.md`, `compare.md`, `previous_aws/NOTE.md`).*

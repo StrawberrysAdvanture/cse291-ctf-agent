@@ -47,6 +47,15 @@ Source: `phase2script_heldout_14b/RESULTS.md` (3/20), `phase2script_heldout_32b/
 `phase2script_heldout/RESULTS.md` (7B 1/20), `phase1feat_heldout_14b/RESULTS.md` (2×2 interaction),
 `ablation_14b/RESULTS.md` (−memory → 1 solve; memory carries the two).
 
+## Independent held-out replication (jacky branch; §2, §5, §8, App F)
+Source: Jackie Liu, "Supporting Small Language Models with Structured Agent Systems"
+(`report/phase2/teammate_report.pdf`); branch `jacky-toolcall-python-run` (`NOTE.md`, `compare.md`).
+Dec-10 held-out, 20 challenges, 1 attempt/arm, 30 rounds, 32k window, 7B-AWQ.
+- no-tool replies 20.2%→1.3% (callfmt)→0.3% (all); productive Python 7/81 (8.6%)→45/94 (47.9%);
+  Python syntax/quoting failures 59→1 (pyrun/all); repeats 36.0%→43.2%; loops 17/20→17/20; solved 0/20 all arms.
+- guidance (10 dev tasks): productive calls 18.4%→38.8% (v1)→37.9% (v2); tool time 17s→122s (v1)→8s (v2);
+  solved 0/10→1/10. Our own guidance_dev: solve rate 8%→15.8% on the 2 already-solvable dev challenges.
+
 ## Failure analysis + parsing recovery + Study B (§5, §7, §8, App C/D)
 Source (Study B): `git show origin/autoresearch:logs/phase2-methods-draft.md` §3.7 (Tables D1/D2),
 §9.2 (Table D4, κ=0.573), nudge; `…/lenient-parsing-recovery.md` (69/69, 354 calls, 22 challenges);
